@@ -7,7 +7,13 @@ from copy import deepcopy
 from datetime import datetime
 from typing import Annotated, ClassVar, Literal
 
-from auto_mas_core import ScriptEntry, UserEntry
+from auto_mas_core import (
+    DeclarativeBlock,
+    HostBlock,
+    PluginBlock,
+    ScriptEntry,
+    UserEntry,
+)
 from auto_mas_core.host.config import (
     ConfigCollection,
     ConfigGroup,
@@ -40,6 +46,15 @@ from .constants import STARRAIL_STAGE_BOOK
 class SrcUserConfig(UserEntry):
     "SRC账号配置"
 
+    ui_native_session = "config"
+    ui_blocks = (
+        HostBlock("config_restore"),
+        HostBlock("native_session"),
+        DeclarativeBlock(("Info",)),
+        PluginBlock("stage", fallback_groups=("Stage",)),
+        DeclarativeBlock(("Notify",)),
+        HostBlock("webhooks"),
+    )
     related_config: ClassVar = {}
 
     class DataFields(ConfigGroup):
@@ -364,6 +379,12 @@ class SrcUserConfig(UserEntry):
 
 class SrcConfig(ScriptEntry):
     "SRC配置"
+
+    ui_blocks = (
+        DeclarativeBlock(("Info",)),
+        HostBlock("game_binding"),
+        DeclarativeBlock(("Run", "Update")),
+    )
 
     class UpdateFields(ConfigGroup):
         TakeoverEnabled: bool = Field(
