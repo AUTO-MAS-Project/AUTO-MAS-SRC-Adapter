@@ -1,0 +1,1 @@
+mountEditor().catch(showPanelError)

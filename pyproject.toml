@@ -25,7 +25,7 @@ Issues = "https://github.com/AUTO-MAS-Project/AUTO-MAS-SRC-Adapter/issues"
 where = ["src"]
 
 [tool.setuptools.package-data]
-src_adapter = ["py.typed", "resources/pipeline/*.json", "resources/image/StarRailEmulator/*.png"]
+src_adapter = ["py.typed", "resources/pipeline/*.json", "resources/image/StarRailEmulator/*.png", "ui/*"]
 
 [tool.auto-mas]
 bundled = true
