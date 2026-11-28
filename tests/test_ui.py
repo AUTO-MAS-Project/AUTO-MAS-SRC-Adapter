@@ -140,10 +140,17 @@ async def test_config_blocks_and_stage_assets(monkeypatch):
         transport=ASGITransport(app=app), base_url="http://test"
     ) as client:
         assets = f"{mount.prefix}/ui/{frontend.revision}"
-        for asset in ("stage.html", "stage.js", "panel-sdk.js", "script.css"):
+        for asset in (
+            "stage.html",
+            "stage.js",
+            "stage.css",
+            "_host/panel-sdk.js",
+            "_host/panel-base.css",
+        ):
             response = await client.get(f"{assets}/{asset}")
             assert response.status_code == 200, asset
-        assert (await client.get(f"{assets}/i18n.js")).status_code == 404
+        for removed in ("i18n.js", "panel-sdk.js", "script.css"):
+            assert (await client.get(f"{assets}/{removed}")).status_code == 404, removed
 
     await Adapter().pre_enable()
     script_uid, script = await Config.add_script("SRC")

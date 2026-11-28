@@ -1,0 +1,27 @@
+[data-stage-search] {
+  margin-block-end: 4px;
+}
+
+.stage-badge {
+  --stage-color: var(--mas-text-secondary, GrayText);
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--stage-color) 12%, var(--mas-bg-base, Canvas));
+  color: var(--stage-color);
+  overflow-wrap: anywhere;
+}
+
+.stage-badge[data-kind='Cavern_of'],
+.stage-badge[data-kind='Divergent_Universe'] {
+  --stage-color: var(--mas-primary, Highlight);
+}
+
+.stage-badge[data-kind='Calyx_Golden'] {
+  --stage-color: var(--mas-warning, #a66b00);
+}
+
+.stage-badge[data-kind='Calyx_Crimson'],
+.stage-badge[data-kind='Stagnant_Shadow'] {
+  --stage-color: var(--mas-danger, #b3261e);
+}
