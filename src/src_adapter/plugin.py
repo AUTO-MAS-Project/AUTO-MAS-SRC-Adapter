@@ -5,6 +5,7 @@ from auto_mas_core import Config, ScriptAdapterPlugin, ScriptTypeDecl, TaskMode
 from .backup_api import router
 from .config import SrcConfig, SrcUserConfig
 from .manager import SrcExpander
+from .tools.restore_service import RESTORE_POOLS
 
 # 同一个开发版 SDK 号码同时出现在拆分前后的宿主。安装流程会在 load 成功后确认发行包。
 _builtin = Config.ScriptConfig.entry_types.get("SrcConfig")
@@ -26,6 +27,7 @@ class Plugin(ScriptAdapterPlugin):
         ),
         game_kinds=("emulator",),
         activity_game="starrail",
+        restore_pools=tuple(RESTORE_POOLS),
     )
 
     async def pre_enable(self):

@@ -24,14 +24,7 @@ fieldset {
   border: 0;
 }
 
-main {
-  max-width: 1040px;
-  margin-inline: auto;
-  padding: 4px;
-}
-
 .card {
-  margin-block-end: 12px;
   padding: 16px;
   border: 1px solid var(--mas-border, GrayText);
   border-radius: var(--mas-radius, 6px);
@@ -44,64 +37,106 @@ h2 {
   line-height: 24px;
 }
 
-.grid > div {
+.grid > * {
   min-width: 0;
-}
-
-textarea {
-  resize: vertical;
-}
-
-output {
-  display: block;
-  overflow-wrap: anywhere;
 }
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px 16px;
 }
 
-label,
-legend {
+@media (max-width: 580px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+label {
   display: block;
   margin-block-end: 4px;
   font-weight: 600;
 }
 
-legend {
-  padding: 0;
-}
-
-.choice,
-.path-row,
-.radio-row,
-footer {
+.switch-tile {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-height: 32px;
+  cursor: pointer;
 }
 
-.radio-row {
-  flex-wrap: wrap;
-  column-gap: 16px;
-}
-
-.radio-row .choice {
-  font-weight: 400;
-}
-
-.choice input {
+.switch-tile input {
+  appearance: none;
+  position: relative;
   flex: none;
+  width: 44px;
+  height: 22px;
   margin: 0;
-  accent-color: var(--mas-primary, Highlight);
+  border: 1px solid var(--mas-border, GrayText);
+  border-radius: 22px;
+  background: var(--mas-text-secondary, GrayText);
+  cursor: inherit;
+  transition: background-color 150ms;
 }
 
-input:not([type='checkbox'], [type='radio']),
-select,
-textarea,
-button {
+.switch-tile input:checked {
+  border-color: var(--mas-primary, Highlight);
+  background: var(--mas-primary, Highlight);
+}
+
+.switch-tile input::before {
+  position: absolute;
+  inset: 2px auto 2px 2px;
+  width: 16px;
+  border-radius: 50%;
+  background: var(--mas-text-on-primary, white);
+  content: '';
+  transition: transform 150ms;
+}
+
+.switch-tile input:checked::before {
+  transform: translateX(22px);
+}
+
+fieldset:disabled .switch-tile {
+  cursor: default;
+  opacity: 0.55;
+}
+
+[data-stage-search] {
+  margin-block-end: 4px;
+}
+
+.stage-badge {
+  --stage-color: var(--mas-text-secondary, GrayText);
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--stage-color) 12%, var(--mas-bg-base, Canvas));
+  color: var(--stage-color);
+  overflow-wrap: anywhere;
+}
+
+.stage-badge[data-kind='Cavern_of'],
+.stage-badge[data-kind='Divergent_Universe'] {
+  --stage-color: var(--mas-primary, Highlight);
+}
+
+.stage-badge[data-kind='Calyx_Golden'] {
+  --stage-color: var(--mas-warning, #a66b00);
+}
+
+.stage-badge[data-kind='Calyx_Crimson'],
+.stage-badge[data-kind='Stagnant_Shadow'] {
+  --stage-color: var(--mas-danger, #b3261e);
+}
+
+input:not([type='checkbox']),
+select {
+  width: 100%;
+  min-width: 0;
   min-height: 32px;
   padding: 4px 10px;
   border: 1px solid var(--mas-border, GrayText);
@@ -111,29 +146,8 @@ button {
   font: inherit;
 }
 
-input:not([type='checkbox'], [type='radio']),
-select,
-textarea {
-  width: 100%;
-  min-width: 0;
-}
-
-button {
-  flex-shrink: 0;
-  cursor: pointer;
-}
-
-#save {
-  border-color: var(--mas-primary, Highlight);
-  background: var(--mas-primary, Highlight);
-  color: var(--mas-text-on-primary, HighlightText);
-}
-
-input:disabled,
-select:disabled,
-textarea:disabled,
-button:disabled,
-#save:disabled {
+input:not([type='checkbox']):disabled,
+select:disabled {
   background: var(--mas-disabled-bg, Canvas);
   border-color: var(--mas-border, GrayText);
   color: var(--mas-text-secondary, GrayText);
@@ -151,7 +165,8 @@ button:disabled,
   overflow-wrap: anywhere;
 }
 
-.field-error {
+.field-error,
+#status[data-error] {
   color: var(--mas-danger, #b3261e);
 }
 
@@ -162,7 +177,8 @@ button:disabled,
 }
 
 .hint:empty,
-.field-error:empty {
+.field-error:empty,
+#status:empty {
   display: none;
 }
 
@@ -170,8 +186,6 @@ button:disabled,
   border-color: var(--mas-danger, #b3261e);
 }
 
-footer {
-  flex-wrap: wrap;
-  justify-content: space-between;
-  padding-block: 4px 8px;
+#status {
+  margin: 0 0 8px;
 }
