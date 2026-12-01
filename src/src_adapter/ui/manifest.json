@@ -1,7 +1,13 @@
 {
   "manifestVersion": 1,
   "pages": {
-    "stage": { "web": { "entry": "stage.html", "panelApi": 1 } }
+    "stage": {
+      "web": {
+        "entry": "stage.js",
+        "panelApi": 2,
+        "styles": ["stage.css"]
+      }
+    }
   },
   "bindings": []
 }
