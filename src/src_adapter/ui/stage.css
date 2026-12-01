@@ -1,27 +1,41 @@
-[data-stage-search] {
-  margin-block-end: 4px;
+.src-stage-panel .src-stage-alert {
+  margin-bottom: 16px;
 }
 
-.stage-badge {
-  --stage-color: var(--mas-text-secondary, GrayText);
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--stage-color) 12%, var(--mas-bg-base, Canvas));
+.src-stage-panel .src-full-width {
+  width: 100%;
+}
+
+.src-stage-panel .src-stage-active-wrap {
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+}
+
+.src-stage-panel .src-stage-badge {
+  --stage-color: var(--ant-color-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border: 1px solid color-mix(in srgb, var(--stage-color) 28%, transparent);
+  border-radius: var(--ant-border-radius, 6px);
+  background: color-mix(in srgb, var(--stage-color) 10%, var(--ant-color-bg-container));
   color: var(--stage-color);
+  font-size: 13px;
+  line-height: 20px;
   overflow-wrap: anywhere;
 }
 
-.stage-badge[data-kind='Cavern_of'],
-.stage-badge[data-kind='Divergent_Universe'] {
-  --stage-color: var(--mas-primary, Highlight);
+.src-stage-panel .src-stage-badge[data-kind='Cavern_of'],
+.src-stage-panel .src-stage-badge[data-kind='Divergent_Universe'] {
+  --stage-color: var(--ant-color-primary);
 }
 
-.stage-badge[data-kind='Calyx_Golden'] {
-  --stage-color: var(--mas-warning, #a66b00);
+.src-stage-panel .src-stage-badge[data-kind='Calyx_Golden'] {
+  --stage-color: var(--ant-color-warning);
 }
 
-.stage-badge[data-kind='Calyx_Crimson'],
-.stage-badge[data-kind='Stagnant_Shadow'] {
-  --stage-color: var(--mas-danger, #b3261e);
+.src-stage-panel .src-stage-badge[data-kind='Calyx_Crimson'],
+.src-stage-panel .src-stage-badge[data-kind='Stagnant_Shadow'] {
+  --stage-color: var(--ant-color-error);
 }
