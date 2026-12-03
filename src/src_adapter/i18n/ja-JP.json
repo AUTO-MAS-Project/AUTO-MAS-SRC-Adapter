@@ -1,4 +1,5 @@
 {
+  "plugins.src_adapter.config.Info.Tag.label": "アカウントタグ",
   "plugins.src_adapter.config.Stage.Channel.label": "周回タイプ",
   "plugins.src_adapter.config.Stage.Channel.options.Materials": "素材",
   "plugins.src_adapter.config.Stage.Channel.options.Ornament": "オーナメント",

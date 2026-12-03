@@ -1,4 +1,5 @@
 {
+  "plugins.src_adapter.config.Info.Tag.label": "账号标签",
   "plugins.src_adapter.config.Stage.Channel.label": "刷取类型",
   "plugins.src_adapter.config.Stage.Channel.options.Materials": "材料",
   "plugins.src_adapter.config.Stage.Channel.options.Ornament": "饰品",

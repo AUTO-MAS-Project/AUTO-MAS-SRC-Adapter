@@ -1,4 +1,5 @@
 {
+  "plugins.src_adapter.config.Info.Tag.label": "Account tags",
   "plugins.src_adapter.config.Stage.Channel.label": "Farm type",
   "plugins.src_adapter.config.Stage.Channel.options.Materials": "Material",
   "plugins.src_adapter.config.Stage.Channel.options.Ornament": "Ornament",
