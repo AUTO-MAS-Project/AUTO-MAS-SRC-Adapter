@@ -141,5 +141,10 @@
   "plugins.src_adapter.panel.stage.saving": "保存中…",
   "plugins.src_adapter.panel.stage.searchStages": "ステージを検索",
   "plugins.src_adapter.panel.stage.stageConfiguration": "ステージ設定",
-  "plugins.src_adapter.panel.stage.stagnantShadow": "凝結虚影"
+  "plugins.src_adapter.panel.stage.stagnantShadow": "凝結虚影",
+  "plugins.src_adapter.scripts.type.SRC": "SRC",
+  "plugins.src_adapter.scripts.create.typeDesc.SRC": "スターレイルの自動化と複数アカウント代行",
+  "plugins.src_adapter.comp.configureSrc": "SRC を設定",
+  "plugins.src_adapter.scripts.mask.srcTitle": "SRC の設定中です",
+  "plugins.src_adapter.scripts.mask.srcDesc": "SRC スクリプトを設定しています。SRC の画面で設定を完了してください。"
 }
