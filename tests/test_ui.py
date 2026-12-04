@@ -160,7 +160,7 @@ async def test_config_blocks_and_stage_assets(monkeypatch):
     ui = config_editor_context(user)
     assert ui.blocks == [
         HostBlockOut(name="config_restore"),
-        HostBlockOut(name="native_session"),
+        DeclarativeBlockOut(groups=["action"]),
         DeclarativeBlockOut(groups=["Info"]),
         PluginBlockOut(
             pageId="stage",
@@ -174,7 +174,10 @@ async def test_config_blocks_and_stage_assets(monkeypatch):
         ("mas", "user"),
         ("native", "script"),
     ]
-    assert ui.nativeSession == "config"
+    assert any(
+        hint["field"] == "edit_native" and hint["editable"]
+        for hint in user._get_ui_hints()["action"]
+    )
     password_hint = next(
         hint for hint in user._get_ui_hints()["Info"] if hint["field"] == "Password"
     )
