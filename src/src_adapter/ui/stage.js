@@ -201,11 +201,11 @@ var __AUTO_MAS_PLUGIN_MODULE__ = (function () {
         }))
       }
 
-      async function commitDraft(field, value) {
+      async function commitStage(field, value) {
         if (disabled.value) return
         statusMsg.value = ''
         try {
-          const result = await panel.saveConfig([{ group: 'Stage', field, value }], 'draft')
+          const result = await panel.saveConfig([{ group: 'Stage', field, value }], 'commit')
           if (!result.ok) statusMsg.value = result.message
         } catch (error) {
           statusMsg.value = error.message
@@ -238,7 +238,7 @@ var __AUTO_MAS_PLUGIN_MODULE__ = (function () {
                       options,
                       onChange: value => {
                         draft[field] = value
-                        void commitDraft(field, value)
+                        void commitStage(field, value)
                       },
                     }),
                 }
@@ -248,6 +248,8 @@ var __AUTO_MAS_PLUGIN_MODULE__ = (function () {
       }
 
       return () => {
+        if (panel.values.value.Info?.IfQuickConfig === false) return null
+
         const t = panel.t
         const activeField = draft.Channel
         const activeValue = draft[activeField] ?? '-'
@@ -375,7 +377,7 @@ var __AUTO_MAS_PLUGIN_MODULE__ = (function () {
                                           disabled: disabled.value,
                                           onChange: checked => {
                                             draft.ExtractReservedTrailblazePower = checked
-                                            void commitDraft(
+                                            void commitStage(
                                               'ExtractReservedTrailblazePower',
                                               checked
                                             )
@@ -404,7 +406,7 @@ var __AUTO_MAS_PLUGIN_MODULE__ = (function () {
                                           disabled: disabled.value,
                                           onChange: checked => {
                                             draft.UseFuel = checked
-                                            void commitDraft('UseFuel', checked)
+                                            void commitStage('UseFuel', checked)
                                           },
                                         }),
                                     }
@@ -437,10 +439,11 @@ var __AUTO_MAS_PLUGIN_MODULE__ = (function () {
                                               'onUpdate:value': value => {
                                                 draft.FuelReserve = value
                                               },
-                                              onChange: value => {
+                                              onBlur: () => {
+                                                const value = draft.FuelReserve
                                                 const normalized =
                                                   value === '' || value === undefined ? null : value
-                                                void commitDraft('FuelReserve', normalized)
+                                                void commitStage('FuelReserve', normalized)
                                               },
                                             }),
                                         }
