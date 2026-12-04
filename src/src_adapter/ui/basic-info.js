@@ -1,7 +1,7 @@
 var __AUTO_MAS_PLUGIN_MODULE__ = (function () {
   const { vue, blocks } = globalThis.__AUTO_MAS_HOST__
   const blockProps = blocks?.BasicInfoBlock?.props
-  // 账号标题和只读标签一同加入宿主的基本信息块。
+  // heading 属性与 tooltip、grid 同批加入，可用来识别宿主基本信息块版本。
   const supportsBasicInfo = Array.isArray(blockProps)
     ? blockProps.includes('heading')
     : Object.hasOwn(blockProps ?? {}, 'heading')
@@ -48,7 +48,6 @@ var __AUTO_MAS_PLUGIN_MODULE__ = (function () {
         },
         { field: 'Password', grid: { md: 12 }, hint: panel.t('panel.basicInfo.passwordTip') },
         { field: 'Server', grid: { md: 12, startRow: true } },
-        { field: 'Tag', type: 'tag', grid: { md: 12 } },
       ])
 
       return () =>

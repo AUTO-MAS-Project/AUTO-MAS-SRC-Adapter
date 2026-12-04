@@ -144,7 +144,7 @@ var __AUTO_MAS_PLUGIN_MODULE__ = (function () {
   }
 
   return defineComponent({
-    name: 'SrcStagePanel',
+    name: 'SrcAscensionMaterials',
     props: {
       panel: { type: Object, required: true },
     },
