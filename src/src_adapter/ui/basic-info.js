@@ -22,6 +22,8 @@ var __AUTO_MAS_PLUGIN_MODULE__ = (function () {
     setup({ panel }) {
       const infoPanel = {
         ...panel,
+        // 配置来源和旧版声明式表单由宿主保存按钮统一提交。
+        saveConfig: changes => panel.saveConfig(changes, 'draft'),
         groups: computed(() =>
           panel.groups.value
             .filter(group => group.name === 'Info')
