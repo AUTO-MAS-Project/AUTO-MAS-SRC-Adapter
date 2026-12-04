@@ -68,19 +68,40 @@ async def test_stage_fields_and_translations_match_editable_hints():
             "locked",
         )
     }
-    catalog_keys = {f"plugins.src_adapter.config.{key}" for key in config_keys}
-    catalog_keys.update(f"plugins.src_adapter.{key}" for key in panel_keys)
+    stage_prefixes = (
+        "plugins.src_adapter.config.Stage.",
+        "plugins.src_adapter.panel.stage.",
+    )
+    stage_keys = {f"plugins.src_adapter.config.{key}" for key in config_keys}
+    stage_keys.update(f"plugins.src_adapter.{key}" for key in panel_keys)
     manager = I18nManager(Config.resource_path / "i18n")
     manager.set_package_roots({"src_adapter": PACKAGE})
     for locale in LOCALES:
         catalog_path = PACKAGE / "i18n" / f"{locale}.json"
         catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
-        assert catalog.keys() == catalog_keys, locale
+        assert {
+            key for key in catalog if key.startswith(stage_prefixes)
+        } == stage_keys, locale
         messages, _ = await manager.get_messages(locale)
         assert (
             messages["plugins"]["src_adapter"]["config"]["Stage"]["FuelReserve"]["tip"]
             == (catalog["plugins.src_adapter.config.Stage.FuelReserve.tip"])
         )
+
+
+async def test_account_tooltip_translations():
+    manager = I18nManager(Config.resource_path / "i18n")
+    manager.set_package_roots({"src_adapter": PACKAGE})
+    for locale in LOCALES:
+        messages, _ = await manager.get_messages(locale)
+        tooltip = messages["plugins"]["src_adapter"]["panel"]["basicInfo"]
+        assert set(tooltip) == {
+            "accountSwitch",
+            "cnPhone",
+            "bilibiliAccount",
+            "passwordTip",
+        }
+        assert all(tooltip.values()), locale
 
 
 def test_panel_javascript():
@@ -108,12 +129,12 @@ async def test_config_blocks_and_stage_assets(monkeypatch):
     gate = CallGate()
     monkeypatch.setitem(Plugin._calls, record.uid, gate)
     frontend = MountedFrontend.load(
-        PACKAGE, NAME, "SRC", None, gate, block_pages={"stage"}
+        PACKAGE, NAME, "SRC", None, gate, block_pages={"basic-info", "stage"}
     )
     assert frontend is not None
     assert frontend.diagnostics == []
     assert frontend.bindings == []
-    assert frontend.block_pages == frozenset({"stage"})
+    assert frontend.block_pages == frozenset({"basic-info", "stage"})
 
     page_info = frontend.pages["stage"]["web"]
     assert page_info.panelApi == 2
@@ -128,15 +149,16 @@ async def test_config_blocks_and_stage_assets(monkeypatch):
         transport=ASGITransport(app=app), base_url="http://test"
     ) as client:
         assets = f"{mount.prefix}/ui/{frontend.revision}"
-        js_resp = await client.get(f"{assets}/stage.js")
-        assert js_resp.status_code == 200
-        assert js_resp.headers["Content-Type"].startswith("text/javascript")
-        assert "__AUTO_MAS_PLUGIN_MODULE__" in js_resp.text
-        assert "__AUTO_MAS_HOST__" in js_resp.text
+        for page in ("basic-info", "stage"):
+            js_resp = await client.get(f"{assets}/{page}.js")
+            assert js_resp.status_code == 200
+            assert js_resp.headers["Content-Type"].startswith("text/javascript")
+            assert "__AUTO_MAS_PLUGIN_MODULE__" in js_resp.text
+            assert "__AUTO_MAS_HOST__" in js_resp.text
 
-        css_resp = await client.get(f"{assets}/stage.css")
-        assert css_resp.status_code == 200
-        assert css_resp.headers["Content-Type"].startswith("text/css")
+            css_resp = await client.get(f"{assets}/{page}.css")
+            assert css_resp.status_code == 200
+            assert css_resp.headers["Content-Type"].startswith("text/css")
 
         for removed in ("stage.html", "i18n.js", "panel-sdk.js", "script.css"):
             assert (await client.get(f"{assets}/{removed}")).status_code == 404, removed
@@ -161,7 +183,11 @@ async def test_config_blocks_and_stage_assets(monkeypatch):
     assert ui.blocks == [
         HostBlockOut(name="config_restore"),
         HostBlockOut(name="native_session"),
-        DeclarativeBlockOut(groups=["Info"]),
+        PluginBlockOut(
+            pageId="basic-info",
+            fallbackGroups=["Info"],
+            mount=frontend.surface_mount(name=NAME, page="basic-info"),
+        ),
         PluginBlockOut(
             pageId="stage",
             fallbackGroups=["Stage"],
@@ -208,6 +234,8 @@ def test_wheel_contains_ui_and_locales(monkeypatch):
             names = set(archive.namelist())
             required = {
                 f"{NAME}/ui/manifest.json",
+                f"{NAME}/ui/basic-info.js",
+                f"{NAME}/ui/basic-info.css",
                 f"{NAME}/ui/stage.js",
                 f"{NAME}/ui/stage.css",
                 *(f"{NAME}/i18n/{locale}.json" for locale in LOCALES),
