@@ -50,7 +50,7 @@ class SrcUserConfig(UserEntry):
     ui_blocks = (
         HostBlock("config_restore"),
         HostBlock("native_session"),
-        DeclarativeBlock(("Info",)),
+        PluginBlock("basic-info", fallback_groups=("Info",)),
         PluginBlock("stage", fallback_groups=("Stage",)),
         DeclarativeBlock(("Notify",)),
         HostBlock("webhooks"),
