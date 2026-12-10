@@ -53,8 +53,8 @@ logger = get_logger("SRC 脚本设置")
 class SrcGuiSession:
     """共用 SRC WebUI 生命周期，执行模式决定是否保存编辑结果。"""
 
-    def __init__(self, expander, user, config):
-        super().__init__(expander, user, config)
+    def __init__(self, expander, user, config, *, device=None):
+        super().__init__(expander, user, config, device=device)
         self.script_config = expander.script_config
         self.src_installation_id = expander.src_installation_id
         self.view_only = self.mode == TaskMode.SCRIPT_VIEW

@@ -8,6 +8,10 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 import pytest
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+
+import src_adapter
 from app.api import plugin_router
 from app.api._config_editors import config_editor_context, config_update_data
 from app.config import ConfigCollection, config_manager
@@ -19,10 +23,6 @@ from app.plugin.calls import CallGate
 from app.plugin.frontend import MountedFrontend
 from app.plugin.http import HttpRegistry
 from app.plugin.types import PluginState
-from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient
-
-import src_adapter
 from src_adapter.config import SrcConfig, SrcUserConfig
 from src_adapter.plugin import Plugin as Adapter
 
@@ -182,7 +182,7 @@ async def test_config_blocks_and_stage_assets(monkeypatch):
     ui = config_editor_context(user)
     assert ui.blocks == [
         HostBlockOut(name="config_restore"),
-        HostBlockOut(name="native_session"),
+        DeclarativeBlockOut(groups=["action"]),
         PluginBlockOut(
             pageId="basic-info",
             fallbackGroups=["Info"],
@@ -200,7 +200,10 @@ async def test_config_blocks_and_stage_assets(monkeypatch):
         ("mas", "user"),
         ("native", "script"),
     ]
-    assert ui.nativeSession == "config"
+    assert any(
+        hint["field"] == "edit_native" and hint["editable"]
+        for hint in user._get_ui_hints()["action"]
+    )
     password_hint = next(
         hint for hint in user._get_ui_hints()["Info"] if hint["field"] == "Password"
     )
