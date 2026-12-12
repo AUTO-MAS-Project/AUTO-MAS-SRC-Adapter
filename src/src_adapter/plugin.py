@@ -25,7 +25,6 @@ class Plugin(ScriptAdapterPlugin):
             TaskMode.SCRIPT_CONFIG,
             TaskMode.SCRIPT_VIEW,
         ),
-        game_kinds=("emulator",),
         activity_game="starrail",
         restore_pools=tuple(RESTORE_POOLS),
     )

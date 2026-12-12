@@ -1,4 +1,5 @@
 {
+  "plugins.src_adapter.config.Info.Tag.label": "Account tags",
   "plugins.src_adapter.config.Stage.Channel.label": "Farm type",
   "plugins.src_adapter.config.Stage.Channel.options.Materials": "Material",
   "plugins.src_adapter.config.Stage.Channel.options.Ornament": "Ornament",
@@ -126,6 +127,10 @@
   "plugins.src_adapter.config.Stage.SimulatedUniverseWorld.options.Simulated_Universe_World_6": "World 6",
   "plugins.src_adapter.config.Stage.SimulatedUniverseWorld.options.Simulated_Universe_World_8": "World 8",
   "plugins.src_adapter.config.Stage.UseFuel.label": "Use fuel",
+  "plugins.src_adapter.panel.basicInfo.accountSwitch": "Used to switch accounts. Leave it empty if no switching is needed.",
+  "plugins.src_adapter.panel.basicInfo.bilibiliAccount": "For Bilibili servers, enter part of the account name; you may also enter the account / email / phone number, separated by '{'|'}' When signing in with an account and password, the Bilibili account name is preferred",
+  "plugins.src_adapter.panel.basicInfo.cnPhone": "For CN servers, enter the 11-digit phone number. If it contains \"*\", switching only matches the already-signed-in account list",
+  "plugins.src_adapter.panel.basicInfo.passwordTip": "The account's password. When set, signing in with the account and password is used as a fallback; when empty, only the already-signed-in account list is used",
   "plugins.src_adapter.panel.stage.activeStage": "Active stage",
   "plugins.src_adapter.panel.stage.all": "All",
   "plugins.src_adapter.panel.stage.calyxCrimson": "Calyx (Crimson)",
@@ -140,5 +145,10 @@
   "plugins.src_adapter.panel.stage.saving": "Saving…",
   "plugins.src_adapter.panel.stage.searchStages": "Search stages",
   "plugins.src_adapter.panel.stage.stageConfiguration": "Stage configuration",
-  "plugins.src_adapter.panel.stage.stagnantShadow": "Stagnant Shadow"
+  "plugins.src_adapter.panel.stage.stagnantShadow": "Stagnant Shadow",
+  "plugins.src_adapter.scripts.type.SRC": "SRC",
+  "plugins.src_adapter.scripts.create.typeDesc.SRC": "Star Rail automation and multi-account runs",
+  "plugins.src_adapter.comp.configureSrc": "Configure SRC",
+  "plugins.src_adapter.scripts.mask.srcTitle": "SRC configuration in progress",
+  "plugins.src_adapter.scripts.mask.srcDesc": "The SRC script is being configured — finish the setup in the SRC window."
 }

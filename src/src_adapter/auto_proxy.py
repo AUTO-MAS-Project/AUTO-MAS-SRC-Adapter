@@ -29,7 +29,6 @@ from auto_mas_core.host.core_history import aggregate_data
 from auto_mas_core.host.core_notify_task_content import (
     build_script_statistics_payload as build_script_statistics_payload,
 )
-from auto_mas_core.host.core_ws import protocol
 from auto_mas_core.host.models_emulator import DeviceInfo, DeviceStatus
 from auto_mas_core.host.models_notification import LocalNotice
 from auto_mas_core.host.models_schema import (
@@ -89,8 +88,8 @@ def _has_structured_src_log(log_content: list[str], message: str) -> bool:
 class AutoProxyTask(AutoProxyWorker):
     """执行一次 SRC 账号代理，在该账号的设备与配置锁内收尾。"""
 
-    def __init__(self, expander, user, config):
-        super().__init__(expander, user, config)
+    def __init__(self, expander, user, config, *, device=None):
+        super().__init__(expander, user, config, device=device)
         self.script_config = expander.script_config
         self.history = expander.history
         self.src_installation_id = expander.src_installation_id
@@ -205,7 +204,7 @@ class AutoProxyTask(AutoProxyWorker):
             if self.cur_user_item.status == "异常":
                 await Publisher.send(
                     id=self.task_info.task_id,
-                    type=protocol.TASK_NOTICE,
+                    type="task.notice",
                     data=WSTaskNoticeData(
                         level="error",
                         message=f"账号 {self.cur_user_item.name} 检查未通过: {self.check_result}",
@@ -239,10 +238,11 @@ class AutoProxyTask(AutoProxyWorker):
             await self.script_info.set_log("正在启动模拟器...")
             # 启动模拟器
             try:
-                logger.info(f"启动模拟器: {game_device_id(self.script_config)}")
-                self.expander.game_session.close_emulator_on_release = True
+                logger.info(
+                    f"启动模拟器: {game_device_id(self.cur_user_config, device=self.device)}"
+                )
                 emulator_info = await self.emulator.open(
-                    game_device_id(self.script_config),
+                    game_device_id(self.cur_user_config, device=self.device),
                     STARRAIL_PACKAGE_NAME[self.cur_user_config.Info.Server],
                 )
             except Exception as e:
@@ -426,7 +426,7 @@ class AutoProxyTask(AutoProxyWorker):
             logger.warning(f"账号: {self.cur_user_uid} - {error_message}")
             await Publisher.send(
                 id=self.task_info.task_id,
-                type=protocol.TASK_NOTICE,
+                type="task.notice",
                 data=WSTaskNoticeData(level="error", message=error_message),
             )
         else:
@@ -435,7 +435,7 @@ class AutoProxyTask(AutoProxyWorker):
             )
             await Publisher.send(
                 id=self.task_info.task_id,
-                type=protocol.TASK_NOTICE,
+                type="task.notice",
                 data=WSTaskNoticeData(level="error", message=f"{error_message}: {e}"),
             )
         await self.cur_user_log.set_state(content=[f"{error_message}, 无日志记录"])
@@ -497,7 +497,7 @@ class AutoProxyTask(AutoProxyWorker):
 
         await Publisher.send(
             id=self.task_info.task_id,
-            type=protocol.TASK_NOTICE,
+            type="task.notice",
             data=WSTaskNoticeData(level="error", message=result.message),
         )
         await close_emulator(self)
@@ -786,9 +786,7 @@ class AutoProxyTask(AutoProxyWorker):
         if not cleanup_success:
             await self._handle_process_cleanup_failure()
         if self.script_config.Run.TaskTransitionMethod == "ExitEmulator":
-            if await close_emulator(self, timeout=_FINAL_CLEANUP_TIMEOUT_SECONDS):
-                self.expander.game_session.close_emulator_on_release = False
-            else:
+            if not await close_emulator(self, timeout=_FINAL_CLEANUP_TIMEOUT_SECONDS):
                 self.run_book = False
                 await self.cur_user_log.set_state(status="模拟器关闭失败")
 
@@ -926,7 +924,7 @@ class AutoProxyTask(AutoProxyWorker):
                 await asyncio.wait_for(
                     Publisher.send(
                         id=self.task_info.task_id,
-                        type=protocol.TASK_NOTICE,
+                        type="task.notice",
                         data=WSTaskNoticeData(
                             level="error", message=f"推送通知时出现异常: {e}"
                         ),
@@ -957,7 +955,7 @@ class AutoProxyTask(AutoProxyWorker):
             await asyncio.wait_for(
                 Publisher.send(
                     id=self.task_info.task_id,
-                    type=protocol.TASK_NOTICE,
+                    type="task.notice",
                     data=WSTaskNoticeData(
                         level="error",
                         message="未能完全中止 SRC 进程，请关闭 SRC 后重试",
@@ -975,7 +973,7 @@ class AutoProxyTask(AutoProxyWorker):
             await asyncio.wait_for(
                 Publisher.send(
                     id=self.task_info.task_id,
-                    type=protocol.TASK_NOTICE,
+                    type="task.notice",
                     data=WSTaskNoticeData(
                         level="error", message=f"自动代理任务出现异常: {e}"
                     ),

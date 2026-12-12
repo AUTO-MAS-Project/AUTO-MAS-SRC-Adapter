@@ -19,7 +19,6 @@ from pathlib import Path
 
 from auto_mas_core import ScriptConfigWorker, ScriptViewWorker, TaskMode
 from auto_mas_core.host.core import Publisher
-from auto_mas_core.host.core_ws import protocol
 from auto_mas_core.host.models_schema import WSTaskNoticeData
 from auto_mas_core.host.task_proxy_helpers import (
     CONFIG_BASE_INDEPENDENT,
@@ -53,8 +52,8 @@ logger = get_logger("SRC 脚本设置")
 class SrcGuiSession:
     """共用 SRC WebUI 生命周期，执行模式决定是否保存编辑结果。"""
 
-    def __init__(self, expander, user, config):
-        super().__init__(expander, user, config)
+    def __init__(self, expander, user, config, *, device=None):
+        super().__init__(expander, user, config, device=device)
         self.script_config = expander.script_config
         self.src_installation_id = expander.src_installation_id
         self.view_only = self.mode == TaskMode.SCRIPT_VIEW
@@ -316,7 +315,7 @@ class SrcGuiSession:
             await asyncio.wait_for(
                 Publisher.send(
                     id=self.task_info.task_id,
-                    type=protocol.TASK_NOTICE,
+                    type="task.notice",
                     data=WSTaskNoticeData(
                         level="error", message=f"脚本设置任务出现异常: {e}"
                     ),

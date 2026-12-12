@@ -31,7 +31,6 @@ from auto_mas_core.host.core_script_update import (
     run_script_update_with_safe_fallback,
 )
 from auto_mas_core.host.core_script_update_recovery import DownloadRetryFailed
-from auto_mas_core.host.core_ws import protocol
 from auto_mas_core.host.models_notification_report import TaskResultReport
 from auto_mas_core.host.models_schema import WSTaskNoticeData
 from auto_mas_core.host.services import script_install
@@ -77,8 +76,8 @@ _WEBSOCKET_REPORT_TIMEOUT_SECONDS = 5
 class SrcExpander(UserExpander):
     """在已有托管锁内恢复 SRC 安装与配置，向选中的账号派发执行器。"""
 
-    def __init__(self, script, config):
-        super().__init__(script, config)
+    def __init__(self, script, config, *, device=None):
+        super().__init__(script, config, device=device)
         self._install_access = ExitStack()
         self._program_update_prepared = False
         self.process_cleanup_success = True
@@ -702,13 +701,13 @@ class SrcExpander(UserExpander):
             )
         self._program_update_prepared = True
 
-    def build_worker(self, user, config):
+    def build_worker(self, user, config, *, device=None):
         worker = {
             TaskMode.AUTO_PROXY: AutoProxyTask,
             TaskMode.SCRIPT_CONFIG: ScriptConfigTask,
             TaskMode.SCRIPT_VIEW: ScriptViewTask,
         }[self.task_info.mode]
-        return worker(self, user, config)
+        return worker(self, user, config, device=device)
 
     async def spawn(self, child):
         try:
@@ -774,7 +773,7 @@ class SrcExpander(UserExpander):
             await asyncio.wait_for(
                 Publisher.send(
                     id=self.task_info.task_id,
-                    type=protocol.TASK_NOTICE,
+                    type="task.notice",
                     data=WSTaskNoticeData(
                         level="error",
                         message=f"{operation}时出现异常: {error}",
