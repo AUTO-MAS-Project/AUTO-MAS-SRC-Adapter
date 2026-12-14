@@ -75,29 +75,29 @@ logger = get_logger("SRC 配置备份")
 # ══════════════════ MAS 账号配置（池按账号，目标路径按 owner） ══════════════════
 
 _OVERLAY_STAGE_KEYS = (
-    "Channel",
-    "Relic",
-    "Materials",
-    "Ornament",
-    "ExtractReservedTrailblazePower",
-    "UseFuel",
-    "FuelReserve",
-    "EchoOfWar",
-    "SimulatedUniverseWorld",
+    "channel",
+    "relic",
+    "materials",
+    "ornament",
+    "extract_reserved_trailblaze_power",
+    "use_fuel",
+    "fuel_reserve",
+    "echo_of_war",
+    "simulated_universe_world",
 )
 """MAS 页面关卡与开拓力字段（UserData.Stage，运行时注入 src.json）"""
 
-_OVERLAY_INFO_KEYS = ("Server", "Base")
+_OVERLAY_INFO_KEYS = ("server", "mode")
 """MAS 页面基础字段（UserData.Info）：Server 注入 PackageName；Mode 仅预览"""
 
-_OVERLAY_KEY_GROUPS = {"Info": _OVERLAY_INFO_KEYS, "Stage": _OVERLAY_STAGE_KEYS}
+_OVERLAY_KEY_GROUPS = {"info": _OVERLAY_INFO_KEYS, "stage": _OVERLAY_STAGE_KEYS}
 """侧车字段的配置段归属（两组键名无交集，侧车内平铺存储）"""
 
 _OVERLAY_KEY_GROUP = {
     key: group for group, keys in _OVERLAY_KEY_GROUPS.items() for key in keys
 }
 
-_OVERLAY_PREVIEW_ONLY_KEYS = {"Base"}
+_OVERLAY_PREVIEW_ONLY_KEYS = {"mode"}
 """仅预览不回填的字段：配置文件来源决定恢复目标目录，恢复时以当前值为准"""
 
 _SERVER_LABELS = {
@@ -138,6 +138,23 @@ def read_overlay_values(config) -> dict:
     return values
 
 
+def _canonical_overlay(overlay: dict) -> dict:
+    """复用配置旧字段标记读取历史侧车，不改写归档原件。"""
+    from auto_mas_core.host.config_hints import migrate_legacy_fields
+
+    from src_adapter.config import SrcUserConfig
+
+    grouped = migrate_legacy_fields(
+        SrcUserConfig, {group: dict(overlay) for group in _OVERLAY_KEY_GROUPS}
+    )
+    return {
+        key: grouped[group][key]
+        for group, keys in _OVERLAY_KEY_GROUPS.items()
+        for key in keys
+        if key in grouped[group]
+    }
+
+
 def group_overlay(overlay: dict) -> dict[str, dict]:
     """把平铺的侧车字段按配置段分组（恢复回填 UserData 用）。
 
@@ -146,10 +163,10 @@ def group_overlay(overlay: dict) -> dict[str, dict]:
     """
 
     grouped: dict[str, dict] = {}
-    for key, value in overlay.items():
+    for key, value in _canonical_overlay(overlay).items():
         if key in _OVERLAY_PREVIEW_ONLY_KEYS:
             continue
-        grouped.setdefault(_OVERLAY_KEY_GROUP.get(key, "Stage"), {})[key] = value
+        grouped.setdefault(_OVERLAY_KEY_GROUP.get(key, "stage"), {})[key] = value
     return grouped
 
 
@@ -424,54 +441,58 @@ def _stage_text(value) -> str:
 def build_overlay_preview(overlay: dict) -> dict:
     """mas 池预览：分区行（MAS 独有 = 配置文件来源；SRC 配置 = 页面核心字段）。"""
 
+    overlay = _canonical_overlay(overlay)
+
     def _row(key: str, value) -> dict:
         return {"key": key, "value": _summary_text(value)}
 
     sections: list[dict] = []
 
     mas_rows: list[dict] = []
-    if "Base" in overlay:
-        base = str(overlay["Base"])
+    if "mode" in overlay:
+        base = str(overlay["mode"])
         mas_rows.append(_row("配置文件来源", BASE_SOURCE_LABELS.get(base, base)))
     if mas_rows:
         sections.append({"name": "mas-only", "label": "MAS 独有配置", "rows": mas_rows})
 
     src_rows: list[dict] = []
-    if "Server" in overlay:
+    if "server" in overlay:
         src_rows.append(
             _row(
-                "服务器", _SERVER_LABELS.get(str(overlay["Server"]), overlay["Server"])
+                "服务器", _SERVER_LABELS.get(str(overlay["server"]), overlay["server"])
             )
         )
-    if "Channel" in overlay:
+    if "channel" in overlay:
         src_rows.append(
             _row(
                 "刷取类型",
-                _CHANNEL_LABELS.get(str(overlay["Channel"]), overlay["Channel"]),
+                _CHANNEL_LABELS.get(str(overlay["channel"]), overlay["channel"]),
             )
         )
     for key, label in (
-        ("Relic", "遗器关卡"),
-        ("Materials", "材料关卡"),
-        ("Ornament", "饰品关卡"),
-        ("EchoOfWar", "历战余响关卡"),
-        ("SimulatedUniverseWorld", "模拟宇宙世界"),
+        ("relic", "遗器关卡"),
+        ("materials", "材料关卡"),
+        ("ornament", "饰品关卡"),
+        ("echo_of_war", "历战余响关卡"),
+        ("simulated_universe_world", "模拟宇宙世界"),
     ):
         if key in overlay:
             src_rows.append(_row(label, _stage_text(overlay[key])))
-    if "ExtractReservedTrailblazePower" in overlay:
+    if "extract_reserved_trailblaze_power" in overlay:
         src_rows.append(
             _row(
                 "使用储备开拓力",
-                "开启" if bool(overlay["ExtractReservedTrailblazePower"]) else "关闭",
+                "开启"
+                if bool(overlay["extract_reserved_trailblaze_power"])
+                else "关闭",
             )
         )
-    if "UseFuel" in overlay:
+    if "use_fuel" in overlay:
         src_rows.append(
-            _row("使用燃料", "开启" if bool(overlay["UseFuel"]) else "关闭")
+            _row("使用燃料", "开启" if bool(overlay["use_fuel"]) else "关闭")
         )
-    if "FuelReserve" in overlay:
-        src_rows.append(_row("保留燃料", overlay["FuelReserve"]))
+    if "fuel_reserve" in overlay:
+        src_rows.append(_row("保留燃料", overlay["fuel_reserve"]))
     if src_rows:
         sections.append({"name": "src", "label": "SRC 配置", "rows": src_rows})
 

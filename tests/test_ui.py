@@ -1,7 +1,8 @@
-"""Verify the SRC blocks, native Vue Stage panel, and wheel packaging."""
+"""Verify the SRC user-page binding, editable fields, and wheel packaging."""
 
 import json
 import subprocess
+from copy import deepcopy
 from pathlib import Path
 from shutil import copy2, copytree
 from tempfile import TemporaryDirectory
@@ -11,14 +12,21 @@ import pytest
 from app.api import plugin_router
 from app.api._config_editors import config_editor_context, config_update_data
 from app.config import ConfigCollection, config_manager
+from app.config.errors import ConfigAggregateError
 from app.core import Config, Plugin
 from app.core.i18n import I18nManager
-from app.models.config import PluginRecord, PluginRegistryCollection
-from app.models.schema import DeclarativeBlockOut, HostBlockOut, PluginBlockOut
+from app.models.config import (
+    EmulatorEntry,
+    GameEntry,
+    PluginRecord,
+    PluginRegistryCollection,
+)
+from app.models.schema import DeclarativeBlockOut, HostBlockOut
 from app.plugin.calls import CallGate
 from app.plugin.frontend import MountedFrontend
 from app.plugin.http import HttpRegistry
 from app.plugin.types import PluginState
+from auto_mas_core.host.utils import io as config_io
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 
@@ -33,13 +41,129 @@ UI = PACKAGE / "ui"
 LOCALES = ("zh-CN", "en-US", "ja-JP")
 
 
-async def test_stage_fields_and_translations_match_editable_hints():
-    hints = SrcUserConfig()._get_ui_hints()["Stage"]
-    expected = {f"Stage.{hint['field']}": hint for hint in hints if hint["editable"]}
-    assert len(expected) == 9
-    stage_js = (UI / "stage.js").read_text(encoding="utf-8")
+async def test_game_binding_accepts_only_emulators_and_clears_deleted_target(
+    monkeypatch,
+):
+    games = ConfigCollection.build([GameEntry, EmulatorEntry])
+    scripts = ConfigCollection.build([SrcConfig])
+    monkeypatch.setitem(config_manager._collections, "games", games)
+    monkeypatch.setattr(Config, "GameConfig", games)
+    await games.activate()
+    emulator_uid = games.add(EmulatorEntry)
+    client_uid = games.add(GameEntry)
+    await games.commit()
+    await scripts.activate()
+    script_uid = scripts.add(SrcConfig)
+    await scripts.commit()
+    script = scripts[script_uid]
+    user_uid = script.users.add(SrcUserConfig)
+    await script.users.commit()
+    user = script.users[user_uid]
+    hint = next(
+        item for item in script._get_ui_hints()["game"] if item["field"] == "game_id"
+    )
+    values = {str(option["value"]) for option in hint["options"]}
+    assert str(emulator_uid) in values
+    assert str(client_uid) not in values
+    assert "@parent" not in values
+    with pytest.raises(ConfigAggregateError, match="类型不符合"):
+        await script.update(SrcConfig.model_validate({"game": {"game_id": client_uid}}))
+    await script.update(SrcConfig.model_validate({"game": {"game_id": emulator_uid}}))
+    assert "game" not in user._get_ui_hints()
+    # 旧账号已保存的继承标记不应重新暴露账号级选择。
+    old_uid = script.users.add(SrcUserConfig, payload={"game": {"game_id": "@parent"}})
+    await script.users.commit()
+    assert "game" not in script.users[old_uid]._get_ui_hints()
+    await user.update(SrcUserConfig.model_validate({"game": {"game_id": emulator_uid}}))
+    assert user.game.game_id == user.game.device_id == "-"
+    games.remove(emulator_uid)
+    await games.commit()
+    assert script.game.game_id == script.game.device_id == "-"
 
-    config_keys = {"Stage.FuelReserve.tip"}
+    manager = I18nManager(Config.resource_path / "i18n")
+    manager.set_package_roots({"src_adapter": PACKAGE})
+    for locale in LOCALES:
+        messages, _ = await manager.get_messages(locale)
+        game = messages["plugins"]["src_adapter"]["config"]["game"]
+        assert game["label"] and game["game_id"]["label"]
+        assert game["device_id"]["label"] and game["device_id"]["placeholder"]
+
+
+async def test_legacy_account_fields_persist_only_canonical_names(tmp_path):
+    path = tmp_path / "account.yaml"
+    original = {
+        "info": {"mode": "脚本", "if_quick_config": True},
+        "Info": {
+            "Name": "旧账号",
+            "Status": False,
+            "Base": "independent",
+            "IfQuickConfig": False,
+            "Id": "fixture-id",
+            "Password": "fixture-password",
+            "Notes": "第一行\n第二行",
+            "RemainedDay": 7,
+        },
+        "Data": {"ProxyTimes": 4},
+        "notify": {"enabled": False},
+        "Notify": {
+            "Enabled": True,
+            "IfSendMail": True,
+            "ToAddress": "fixture@example.invalid",
+        },
+        "Stage": {"Channel": "Materials", "UseFuel": True, "FuelReserve": 3},
+    }
+    before = deepcopy(original)
+    config_io.write_file(path, original)
+    user = SrcUserConfig.build(file=path)
+    await user.activate()
+    await config_manager.flush()
+    assert original == before
+    assert (user.info.name, user.info.enabled, user.info.mode) == (
+        "旧账号",
+        False,
+        "independent",
+    )
+    assert not user.info.if_quick_config
+    assert (user.info.password, user.info.notes, user.data.proxy_times) == (
+        "fixture-password",
+        "第一行\n第二行",
+        4,
+    )
+    assert (user.stage.channel, user.stage.use_fuel, user.stage.fuel_reserve) == (
+        "Materials",
+        True,
+        3,
+    )
+    assert user.notify.enabled and user.notify.if_send_mail
+    assert [(tag.text, tag.color) for tag in user.info.tags] == [
+        ("日常：未代理", "orange"),
+        ("剩余天数：7天", "yellow"),
+        ("备注：第一行\n第二行", "default"),
+    ]
+    saved = config_io.read_dict_file(path)
+    assert "Info" not in saved and "Data" not in saved and "Stage" not in saved
+    assert saved["info"]["mode"] == "independent"
+    config_manager.unregister_root(user)
+    restored = SrcUserConfig.build(file=path)
+    await restored.activate()
+    assert (
+        restored.notify.enabled
+        and restored.notify.to_address == "fixture@example.invalid"
+    )
+    assert (restored.info.password, restored.info.notes, restored.info.mode) == (
+        "fixture-password",
+        "第一行\n第二行",
+        "independent",
+    )
+
+
+async def test_stage_fields_and_translations_match_editable_hints():
+    hints = SrcUserConfig()._get_ui_hints()["stage"]
+    expected = {f"stage.{hint['field']}": hint for hint in hints if hint["editable"]}
+    assert len(expected) == 9
+    stage_js = (UI / "user.js").read_text(encoding="utf-8")
+
+    config_keys = {"stage.fuel_reserve.tip"}
     for key, hint in expected.items():
         field = hint["field"]
         assert field in stage_js, key
@@ -69,7 +193,7 @@ async def test_stage_fields_and_translations_match_editable_hints():
         )
     }
     stage_prefixes = (
-        "plugins.src_adapter.config.Stage.",
+        "plugins.src_adapter.config.stage.",
         "plugins.src_adapter.panel.stage.",
     )
     stage_keys = {f"plugins.src_adapter.config.{key}" for key in config_keys}
@@ -84,24 +208,24 @@ async def test_stage_fields_and_translations_match_editable_hints():
         } == stage_keys, locale
         messages, _ = await manager.get_messages(locale)
         assert (
-            messages["plugins"]["src_adapter"]["config"]["Stage"]["FuelReserve"]["tip"]
-            == (catalog["plugins.src_adapter.config.Stage.FuelReserve.tip"])
+            messages["plugins"]["src_adapter"]["config"]["stage"]["fuel_reserve"]["tip"]
+            == (catalog["plugins.src_adapter.config.stage.fuel_reserve.tip"])
         )
 
 
-async def test_account_tooltip_translations():
+async def test_account_tooltips_and_server_options():
+    from src_adapter.constants import STARRAIL_PACKAGE_NAME
+
     manager = I18nManager(Config.resource_path / "i18n")
     manager.set_package_roots({"src_adapter": PACKAGE})
     for locale in LOCALES:
         messages, _ = await manager.get_messages(locale)
-        tooltip = messages["plugins"]["src_adapter"]["panel"]["basicInfo"]
-        assert set(tooltip) == {
-            "accountSwitch",
-            "cnPhone",
-            "bilibiliAccount",
-            "passwordTip",
-        }
-        assert all(tooltip.values()), locale
+        info = messages["plugins"]["src_adapter"]["user"]["config"]["info"]
+        assert len(info["id"]["tip"].splitlines()) >= 3, locale
+        assert info["password"]["tip"], locale
+        options = info["server"]["options"]
+        assert options.keys() == STARRAIL_PACKAGE_NAME.keys()
+        assert all(label.strip() and label != key for key, label in options.items())
 
 
 def test_panel_javascript():
@@ -110,7 +234,7 @@ def test_panel_javascript():
 
 
 @pytest.mark.asyncio
-async def test_config_blocks_and_stage_assets(monkeypatch):
+async def test_user_page_binding_and_assets(monkeypatch):
     scripts = ConfigCollection.build([SrcConfig])
     await scripts.activate()
     monkeypatch.setattr(Config, "ScriptConfig", scripts)
@@ -128,18 +252,18 @@ async def test_config_blocks_and_stage_assets(monkeypatch):
     monkeypatch.setattr(Plugin, "script_types", {record.uid: Adapter.decl})
     gate = CallGate()
     monkeypatch.setitem(Plugin._calls, record.uid, gate)
-    frontend = MountedFrontend.load(
-        PACKAGE, NAME, "SRC", None, gate, block_pages={"basic-info", "stage"}
-    )
+    frontend = MountedFrontend.load(PACKAGE, NAME, "SRC", None, gate)
     assert frontend is not None
     assert frontend.diagnostics == []
-    assert frontend.bindings == []
-    assert frontend.block_pages == frozenset({"basic-info", "stage"})
+    assert [binding.model_dump(exclude_none=True) for binding in frontend.bindings] == [
+        {"surface": "user", "page": "user", "scriptType": "SRC"}
+    ]
+    assert frontend.block_pages == frozenset()
 
-    page_info = frontend.pages["stage"]["web"]
+    page_info = frontend.pages["user"]["web"]
     assert page_info.panelApi == 2
-    assert page_info.entry == "stage.js"
-    assert page_info.styles == ["stage.css"]
+    assert page_info.entry == "user.js"
+    assert page_info.styles == ["user.css"]
 
     monkeypatch.setattr(Plugin, "http", HttpRegistry())
     mount = Plugin.http.mount(NAME, [], frontend=frontend)
@@ -149,7 +273,7 @@ async def test_config_blocks_and_stage_assets(monkeypatch):
         transport=ASGITransport(app=app), base_url="http://test"
     ) as client:
         assets = f"{mount.prefix}/ui/{frontend.revision}"
-        for page in ("basic-info", "stage"):
+        for page in ("user",):
             js_resp = await client.get(f"{assets}/{page}.js")
             assert js_resp.status_code == 200
             assert js_resp.headers["Content-Type"].startswith("text/javascript")
@@ -160,52 +284,70 @@ async def test_config_blocks_and_stage_assets(monkeypatch):
             assert css_resp.status_code == 200
             assert css_resp.headers["Content-Type"].startswith("text/css")
 
-        for removed in ("stage.html", "i18n.js", "panel-sdk.js", "script.css"):
+        for removed in (
+            "basic-info.js",
+            "basic-info.css",
+            "stage.js",
+            "stage.css",
+            "stage.html",
+            "i18n.js",
+            "panel-sdk.js",
+            "script.css",
+        ):
             assert (await client.get(f"{assets}/{removed}")).status_code == 404, removed
 
     await Adapter().pre_enable()
     script_uid, script = await Config.add_script("SRC")
     script_id = str(script_uid)
     assert config_editor_context(script).blocks == [
-        DeclarativeBlockOut(groups=["Info"]),
+        DeclarativeBlockOut(groups=["info"]),
         HostBlockOut(name="game_binding"),
-        DeclarativeBlockOut(groups=["Run", "Update"]),
+        DeclarativeBlockOut(groups=["run", "updates"]),
     ]
 
     user_uid, user = await Config.add_user(script_id)
     user_id = str(user_uid)
-    password = {"Info": {"Password": "fixture-password"}}
+    password = {"info": {"password": "fixture-password"}}
     assert config_update_data(user, password, extra="forbid") == password
     await Config.update_user(script_id, user_id, password)
-    assert user.Info.Password == password["Info"]["Password"]
+    assert user.info.password == password["info"]["password"]
 
     ui = config_editor_context(user)
-    assert ui.blocks == [
-        HostBlockOut(name="config_restore"),
-        DeclarativeBlockOut(groups=["action"]),
-        PluginBlockOut(
-            pageId="basic-info",
-            fallbackGroups=["Info"],
-            mount=frontend.surface_mount(name=NAME, page="basic-info"),
-        ),
-        PluginBlockOut(
-            pageId="stage",
-            fallbackGroups=["Stage"],
-            mount=frontend.surface_mount(name=NAME, page="stage"),
-        ),
-        DeclarativeBlockOut(groups=["Notify"]),
-        HostBlockOut(name="webhooks"),
-    ]
+    assert ui.blocks is None
+    assert ui.frontendSurfaces == {
+        "user": frontend.surface_mount(name=NAME, page="user")
+    }
     assert [(pool.key, pool.kind) for pool in ui.backupTargets] == [
         ("mas", "user"),
         ("native", "script"),
     ]
-    assert any(
-        hint["field"] == "edit_native" and hint["editable"]
-        for hint in user._get_ui_hints()["action"]
-    )
+    assert user.info.supported_modes == script.info.supported_modes
+    assert {"ScriptConfig", "ScriptView"} <= set(user.info.supported_modes)
+    await Config.update_user(script_id, user_id, {"info": {"mode": "independent"}})
+    (folder,) = user._get_ui_hints()["action"]
+    assert folder["field"] == "open_config_folder"
+    assert folder["action_ref"] == "@config_source" and folder["editable"]
+    from unittest.mock import AsyncMock
+
+    from app.utils.remote_origin import remote_request
+    from auto_mas_core.host.utils import process_platform
+
+    with remote_request():
+        assert not user._get_ui_hints().get("action")
+    opened = AsyncMock()
+    monkeypatch.setattr(process_platform.platform_process, "open_protocol", opened)
+    from auto_mas_core.host.config_errors import ReportableError
+
+    directory = Config.data_path / script_id / user_id / "ConfigFile"
+    with pytest.raises(ReportableError, match="请先保存脚本配置"):
+        await user.open_config_folder()
+    assert not directory.exists()
+    opened.assert_not_awaited()
+    directory.mkdir(parents=True)
+    await user.open_config_folder()
+    opened.assert_awaited_once_with(str(directory))
     password_hint = next(
-        hint for hint in user._get_ui_hints()["Info"] if hint["field"] == "Password"
+        hint for hint in user._get_ui_hints()["info"] if hint["field"] == "password"
     )
     assert password_hint["editable"] and password_hint["secret"]
     assert not password_hint["masked"]
@@ -237,11 +379,52 @@ def test_wheel_contains_ui_and_locales(monkeypatch):
             names = set(archive.namelist())
             required = {
                 f"{NAME}/ui/manifest.json",
-                f"{NAME}/ui/basic-info.js",
-                f"{NAME}/ui/basic-info.css",
-                f"{NAME}/ui/stage.js",
-                f"{NAME}/ui/stage.css",
+                f"{NAME}/ui/user.js",
+                f"{NAME}/ui/user.css",
                 *(f"{NAME}/i18n/{locale}.json" for locale in LOCALES),
             }
             assert required <= names
             assert f"{NAME}/ui/stage.html" not in names
+            assert f"{NAME}/ui/basic-info.js" not in names
+            assert f"{NAME}/ui/stage.js" not in names
+
+
+async def test_plugin_owns_non_base_ui_semantics():
+    user = SrcUserConfig.build()
+    await user.activate()
+    hints = {hint["field"]: hint for hint in user._get_ui_hints()["info"]}
+    assert hints["notes"].get("widget") == "textarea"
+    assert hints["password"]["secret"]
+    assert hints["script_before_task"]["path_kind"] == "file"
+    assert not hints["script_before_task"]["editable"]
+    user.info.if_script_before_task = True
+    await user.commit()
+    hints = {hint["field"]: hint for hint in user._get_ui_hints()["info"]}
+    assert hints["script_before_task"]["editable"]
+    notify = {hint["field"]: hint for hint in user._get_ui_hints()["notify"]}
+    assert "if_send_statistic" in notify
+    assert ("if_send_six_star" in notify) is False
+    assert notify["enabled"]["editable"]
+    assert all(
+        not hint["editable"] for field, hint in notify.items() if field != "enabled"
+    )
+    assert [
+        notify[field]["span"]
+        for field in ("if_send_mail", "to_address", "if_server_chan", "server_chan_key")
+    ] == [6, 18, 6, 18]
+    user.notify.enabled = True
+    await user.commit()
+    assert all(hint["editable"] for hint in user._get_ui_hints()["notify"])
+    manager = I18nManager(Config.resource_path / "i18n")
+    manager.set_package_roots({"src_adapter": PACKAGE})
+    for locale in LOCALES:
+        messages, _ = await manager.get_messages(locale)
+        plugin = messages["plugins"]["src_adapter"]
+        run = plugin["script"]["config"]["run"]
+        assert run["proxy_times_limit"]["valueLabels"]["0"]
+        assert run["proxy_times_limit"]["unit"]
+        assert run["hard_time_limit"]["label"]
+        assert plugin["user"]["config"]["notify"]["if_send_statistic"]["label"]
+        info = plugin["user"]["config"]["info"]
+        for field in ("id", "password", "notes", "server", "remained_day"):
+            assert info[field]["label"]

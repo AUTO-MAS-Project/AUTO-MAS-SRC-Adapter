@@ -85,7 +85,7 @@ class SrcGuiSession:
         self.src_process_manager = ProcessManager()
         self.wait_event = asyncio.Event()
 
-        src_root_path = self.script_config.Info.Path
+        src_root_path = self.script_config.info.path
         if src_root_path is None:
             raise ValueError("Path未配置，请检查路径设置")
         self.src_root_path = src_root_path
@@ -165,11 +165,6 @@ class SrcGuiSession:
             self.src_root_path,
             self.src_installation_id,
         )
-
-        # 查看会话的托管级入口：原生目录即所选备份，跳过下发与注入
-        if self.view_only and self.cur_user_item.user_id == "Default":
-            logger.info("SRC 查看会话跳过配置下发: 原生目录即所选备份")
-            return
 
         # 原生来源会话：安装目录原生配置即现场，MAS 零写入（含归档）；SRC
         # webui 内的编辑由本体落盘并保留
