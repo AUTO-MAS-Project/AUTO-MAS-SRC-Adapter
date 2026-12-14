@@ -31,11 +31,11 @@ from auto_mas_core.host.core_script_update import (
     run_script_update_with_safe_fallback,
 )
 from auto_mas_core.host.core_script_update_recovery import DownloadRetryFailed
-from auto_mas_core.host.core_ws import protocol
 from auto_mas_core.host.models_notification_report import TaskResultReport
 from auto_mas_core.host.models_schema import WSTaskNoticeData
 from auto_mas_core.host.services import script_install
 from auto_mas_core.host.services_script_install_backup import ManagedInstallBackup
+from auto_mas_core.host.task_emulator_core import close_emulator
 from auto_mas_core.host.task_proxy_helpers import (
     CONFIG_BASE_SHARED,
     read_config_base,
@@ -77,8 +77,8 @@ _WEBSOCKET_REPORT_TIMEOUT_SECONDS = 5
 class SrcExpander(UserExpander):
     """在已有托管锁内恢复 SRC 安装与配置，向选中的账号派发执行器。"""
 
-    def __init__(self, script, config):
-        super().__init__(script, config)
+    def __init__(self, script, config, *, device=None):
+        super().__init__(script, config, device=device)
         self._install_access = ExitStack()
         self._program_update_prepared = False
         self.process_cleanup_success = True
@@ -86,15 +86,18 @@ class SrcExpander(UserExpander):
         self._cleaned_src_roots = set()
         self.begin_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         self.keep_native_edits = False
+        self.emulator_needs_close = False
 
     def can_run_user(self, entry):
         return super().can_run_user(entry) and (
-            self.task_info.mode != TaskMode.AUTO_PROXY or entry.Info.RemainedDay != 0
+            self.task_info.mode != TaskMode.AUTO_PROXY or entry.info.remained_day != 0
         )
 
     async def check(self) -> str | None:
         """校验SRC配置是否可用"""
-        root_path = self.script_config.Info.Path
+        if self.task_info.mode == TaskMode.AUTO_PROXY and self.emulator is None:
+            return "未完成模拟器配置，请在托管设置中选择模拟器和实例"
+        root_path = self.script_config.info.path
         if root_path is None or not root_path.is_dir():
             return "src.exe文件不存在, 请检查SRC路径设置！"
         self._initialize_recovery_context()
@@ -151,7 +154,7 @@ class SrcExpander(UserExpander):
     def _initialize_recovery_context(self) -> None:
         """锁定脚本并冻结本次恢复使用的路径。"""
 
-        locked_root_path = self.script_config.Info.Path
+        locked_root_path = self.script_config.info.path
         if locked_root_path is None:
             raise ValueError("Path未配置，请检查路径设置")
         locked_root_path = locked_root_path.resolve()
@@ -656,7 +659,7 @@ class SrcExpander(UserExpander):
         root = self.src_root_path
         program_update.recover_deploy(root)
         marker = script_install.workspace(root) / "src-install.json"
-        if self.script_config.Update.TakeoverEnabled:
+        if self.script_config.updates.takeover_enabled:
             request = ScriptUpdateRequest(str(self.script_info.script_id), "SRC")
 
             async def prepare():
@@ -702,13 +705,15 @@ class SrcExpander(UserExpander):
             )
         self._program_update_prepared = True
 
-    def build_worker(self, user, config):
+    def build_worker(self, user, config, *, device=None):
         worker = {
             TaskMode.AUTO_PROXY: AutoProxyTask,
             TaskMode.SCRIPT_CONFIG: ScriptConfigTask,
             TaskMode.SCRIPT_VIEW: ScriptViewTask,
         }[self.task_info.mode]
-        return worker(self, user, config)
+        # SRC 整轮共用 L2 订阅的托管实例，账号不订阅。编辑和查看不使用设备。
+        shared = self.device if self.task_info.mode == TaskMode.AUTO_PROXY else None
+        return worker(self, user, config, device=shared)
 
     async def spawn(self, child):
         try:
@@ -719,21 +724,25 @@ class SrcExpander(UserExpander):
             raise RuntimeError("SRC 清理未完成，保留快照并停止派发账号")
 
     async def finish(self):
-        try:
-            if not self.prepared or not self.process_cleanup_success:
-                return
-            if not is_src_config_available(self.temp_path):
-                raise RuntimeError(f"SRC 快照不完整，已保留现场: {self.temp_path}")
-            if not self.keep_native_edits:
-                self._restore_src_config_from_temp(
-                    expected_installation_id=self.src_installation_id
+        with self._install_access:
+            # 只关闭本轮尝试启动且尚未由账号关闭的实例。订阅由 L2 释放。
+            if self.emulator_needs_close:
+                self.emulator_needs_close = not await close_emulator(
+                    self, timeout=_EMULATOR_CLOSE_TIMEOUT_SECONDS
                 )
-            self._retire_src_config_snapshot()
-            if self.task_info.mode == TaskMode.AUTO_PROXY:
-                await config_manager.flush()
-                await self._send_final_notification()
-        finally:
-            self._install_access.close()
+            if self.prepared and self.process_cleanup_success:
+                if not is_src_config_available(self.temp_path):
+                    raise RuntimeError(f"SRC 快照不完整，已保留现场: {self.temp_path}")
+                if not self.keep_native_edits:
+                    self._restore_src_config_from_temp(
+                        expected_installation_id=self.src_installation_id
+                    )
+                self._retire_src_config_snapshot()
+                if self.task_info.mode == TaskMode.AUTO_PROXY:
+                    await config_manager.flush()
+                    await self._send_final_notification()
+            if self.emulator_needs_close:
+                raise RuntimeError("SRC 托管结束时未能关闭模拟器")
 
     async def _send_final_notification(self):
         users = tuple(self.script_info.users.values())
@@ -774,7 +783,7 @@ class SrcExpander(UserExpander):
             await asyncio.wait_for(
                 Publisher.send(
                     id=self.task_info.task_id,
-                    type=protocol.TASK_NOTICE,
+                    type="task.notice",
                     data=WSTaskNoticeData(
                         level="error",
                         message=f"{operation}时出现异常: {error}",

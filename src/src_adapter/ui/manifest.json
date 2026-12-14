@@ -1,20 +1,21 @@
 {
   "manifestVersion": 1,
   "pages": {
-    "basic-info": {
+    "user": {
       "web": {
-        "entry": "basic-info.js",
+        "entry": "user.js",
         "panelApi": 2,
-        "styles": ["basic-info.css"]
-      }
-    },
-    "stage": {
-      "web": {
-        "entry": "stage.js",
-        "panelApi": 2,
-        "styles": ["stage.css"]
+        "styles": [
+          "user.css"
+        ]
       }
     }
   },
-  "bindings": []
+  "bindings": [
+    {
+      "surface": "user",
+      "page": "user",
+      "scriptType": "SRC"
+    }
+  ]
 }

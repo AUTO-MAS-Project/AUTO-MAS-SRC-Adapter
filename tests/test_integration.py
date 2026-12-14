@@ -44,12 +44,24 @@ async def test_legacy_accounts_survive_save_and_reload(tmp_path, legacy_children
             }
         },
     }
+    hook = str(uuid4())
+    order = [{"uid": hook, "type": "Webhook"}]
+    data = {hook: {"Info": {"Name": "历史通知"}}}
+    accounts = payload["data"][sid]["UserData"]["data"]
     if legacy_children:
+        accounts[first]["SubConfigsInfo"] = {
+            "Notify_CustomWebhooks": {"instances": order, **data}
+        }
         script = payload["data"][sid]
         users = script.pop("UserData")
         script["SubConfigsInfo"] = {
             "UserData": {"instances": users["order"], **users["data"]}
         }
+    else:
+        accounts[first]["Notify_CustomWebhooks"] = {"order": order, "data": data}
+        # 字段改名优先使用显式新值，即使它是空集合。
+        accounts[second]["Notify_CustomWebhooks"] = {"order": order, "data": data}
+        accounts[second]["custom_webhooks"] = {"order": [], "data": {}}
     scripts = ConfigCollection.build([SrcConfig])
     if legacy_children:
         # Startup converts pre-YAML documents before activating plugin types.
@@ -62,7 +74,7 @@ async def test_legacy_accounts_survive_save_and_reload(tmp_path, legacy_children
     await scripts.activate()
     await config_manager.flush()
     assert [str(uid) for uid in scripts[sid].users.keys()] == [first, second]
-    assert scripts[sid].users[first].Info.Base == "independent"
+    assert scripts[sid].users[first].info.mode == "independent"
     assert scripts[sid].info.name == "原托管"
     config_manager.unregister_root(scripts)
     restored = ConfigCollection.build([SrcConfig])
@@ -70,6 +82,8 @@ async def test_legacy_accounts_survive_save_and_reload(tmp_path, legacy_children
     await restored.activate()
     assert [str(uid) for uid in restored[sid].users.keys()] == [first, second]
     assert restored[sid].users[second].info.name == second
+    assert restored[sid].users[first].custom_webhooks[hook].Info.Name == "历史通知"
+    assert not list(restored[sid].users[second].custom_webhooks.keys())
 
 
 @pytest.mark.asyncio
@@ -110,7 +124,7 @@ async def test_public_crud_restore_and_plugin_capabilities(
         assert added["code"] == 200, added
         uid = added["userId"]
         user = scripts[sid].users[uid]
-        await user.update(type(user).model_validate({"Info": {"Base": "independent"}}))
+        await user.update(type(user).model_validate({"info": {"mode": "independent"}}))
         assert user.info.config_path.endswith("ConfigFile")
         context = {"scriptId": sid, "userId": uid, "target": "mas"}
         prefix = "/api/plugin/src_adapter/backup"
@@ -118,7 +132,7 @@ async def test_public_crud_restore_and_plugin_capabilities(
         assert result["code"] == 200 and result["base"] == "independent", result
         assert {
             "value": sid,
-            "label": f"SRC - {scripts[sid].Info.Name}",
+            "label": f"SRC - {scripts[sid].info.name}",
         } in await Config.get_script_combox()
         schema = app.openapi()
         assert prefix + "/restore" in schema["paths"]

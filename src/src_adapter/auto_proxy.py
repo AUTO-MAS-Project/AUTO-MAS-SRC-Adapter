@@ -22,14 +22,12 @@ from datetime import datetime
 from pathlib import Path
 
 from auto_mas_core import AutoProxyWorker
-from auto_mas_core.devices.task import game_device_id
 from auto_mas_core.host import core
 from auto_mas_core.host.core import Config, Notify, Publisher
 from auto_mas_core.host.core_history import aggregate_data
 from auto_mas_core.host.core_notify_task_content import (
     build_script_statistics_payload as build_script_statistics_payload,
 )
-from auto_mas_core.host.core_ws import protocol
 from auto_mas_core.host.models_emulator import DeviceInfo, DeviceStatus
 from auto_mas_core.host.models_notification import LocalNotice
 from auto_mas_core.host.models_schema import (
@@ -87,10 +85,10 @@ def _has_structured_src_log(log_content: list[str], message: str) -> bool:
 
 
 class AutoProxyTask(AutoProxyWorker):
-    """执行一次 SRC 账号代理，在该账号的设备与配置锁内收尾。"""
+    """使用托管实例执行一次 SRC 账号代理。"""
 
-    def __init__(self, expander, user, config):
-        super().__init__(expander, user, config)
+    def __init__(self, expander, user, config, *, device=None):
+        super().__init__(expander, user, config, device=device)
         self.script_config = expander.script_config
         self.history = expander.history
         self.src_installation_id = expander.src_installation_id
@@ -119,16 +117,16 @@ class AutoProxyTask(AutoProxyWorker):
         # 单独运行脚本是用户主动指定的一次性运行，不受单日代理次数上限约束
         if (
             self.task_info.is_queue_task
-            and self.script_config.Run.ProxyTimesLimit != 0
+            and self.script_config.run.proxy_times_limit != 0
             and (
-                self.cur_user_config.Data.ProxyTimes
-                >= self.script_config.Run.ProxyTimesLimit
+                self.cur_user_config.data.proxy_times
+                >= self.script_config.run.proxy_times_limit
             )
         ):
             await self.cur_user_item.set_state(status="跳过")
             return "今日代理次数已达上限, 跳过该账号"
 
-        if self.cur_user_config.Info.Base == CONFIG_BASE_INDEPENDENT:
+        if self.cur_user_config.info.mode == CONFIG_BASE_INDEPENDENT:
             config_path = (
                 Path.cwd()
                 / f"data/{self.script_info.script_id}/{self.cur_user_uid}/ConfigFile"
@@ -151,7 +149,7 @@ class AutoProxyTask(AutoProxyWorker):
         self.user_start_time = datetime.now()
         self.log_start_time = datetime.now().astimezone()
 
-        src_root_path = self.script_config.Info.Path
+        src_root_path = self.script_config.info.path
         if src_root_path is None:
             raise ValueError("Path未配置，请检查路径设置")
         self.src_root_path = src_root_path
@@ -168,13 +166,8 @@ class AutoProxyTask(AutoProxyWorker):
     def _resolve_log_file_path(self) -> Path:
         return self.src_log_path
 
-    async def check(self):
-        if self.emulator is None:
-            return "未完成模拟器配置，请检查托管或账号的游戏与设备设置"
-        return None
-
     async def main_logic(self):
-        limit = self.script_config.Run.HardTimeLimit
+        limit = self.script_config.run.hard_time_limit
         deadline = asyncio.timeout(limit * 60)
         try:
             async with deadline:
@@ -194,10 +187,13 @@ class AutoProxyTask(AutoProxyWorker):
 
         # 初始化每日代理状态
         self.curdate = datetime.now(tz=UTC4).strftime("%Y-%m-%d")
-        if self.cur_user_config.Data.LastProxyDate.strftime("%Y-%m-%d") != self.curdate:
-            self.cur_user_config.Data.LastProxyDate = datetime.now(tz=UTC4)
+        if (
+            self.cur_user_config.data.last_proxy_date.strftime("%Y-%m-%d")
+            != self.curdate
+        ):
+            self.cur_user_config.data.last_proxy_date = datetime.now(tz=UTC4)
             await self.cur_user_config.commit()
-            self.cur_user_config.Data.ProxyTimes = 0
+            self.cur_user_config.data.proxy_times = 0
             await self.cur_user_config.commit()
 
         self.check_result = await self._check_account()
@@ -205,7 +201,7 @@ class AutoProxyTask(AutoProxyWorker):
             if self.cur_user_item.status == "异常":
                 await Publisher.send(
                     id=self.task_info.task_id,
-                    type=protocol.TASK_NOTICE,
+                    type="task.notice",
                     data=WSTaskNoticeData(
                         level="error",
                         message=f"账号 {self.cur_user_item.name} 检查未通过: {self.check_result}",
@@ -216,19 +212,19 @@ class AutoProxyTask(AutoProxyWorker):
         await self._prepare_account()
         # 任务前脚本每账号一次，先于全部重试；后置脚本由收尾阶段成对执行
         self._user_scripts_started = True
-        if self.cur_user_config.Info.IfScriptBeforeTask:
+        if self.cur_user_config.info.if_script_before_task:
             await execute_script_task(
-                self.cur_user_config.Info.ScriptBeforeTask, "脚本前任务"
+                self.cur_user_config.info.script_before_task, "脚本前任务"
             )
 
         logger.info(f"开始代理账号: {self.cur_user_uid}")
         await self.cur_user_item.set_state(status="运行")
 
-        for i in range(self.script_config.Run.RunTimesLimit):
+        for i in range(self.script_config.run.run_times_limit):
             if self.run_book:
                 break
             logger.info(
-                f"账号 {self.cur_user_item.name} - 尝试次数: {i + 1}/{self.script_config.Run.RunTimesLimit}"
+                f"账号 {self.cur_user_item.name} - 尝试次数: {i + 1}/{self.script_config.run.run_times_limit}"
             )
             self.log_start_time = datetime.now().astimezone()
             self.cur_user_log = LogRecord()
@@ -239,12 +235,7 @@ class AutoProxyTask(AutoProxyWorker):
             await self.script_info.set_log("正在启动模拟器...")
             # 启动模拟器
             try:
-                logger.info(f"启动模拟器: {game_device_id(self.script_config)}")
-                self.expander.game_session.close_emulator_on_release = True
-                emulator_info = await self.emulator.open(
-                    game_device_id(self.script_config),
-                    STARRAIL_PACKAGE_NAME[self.cur_user_config.Info.Server],
-                )
+                emulator_info = await self._open_emulator()
             except Exception as e:
                 if not await self.handle_pre_src_error("模拟器启动失败", e):
                     return
@@ -255,7 +246,7 @@ class AutoProxyTask(AutoProxyWorker):
             )
 
             # 需要用户手动更新游戏时重试无意义，直接结束本模式的重试
-            if self.script_config.Run.IfCheckGameUpdate and (
+            if self.script_config.run.if_check_game_update and (
                 not await self.handle_game_update(emulator_info)
             ):
                 break
@@ -264,15 +255,15 @@ class AutoProxyTask(AutoProxyWorker):
                 if not await self.handle_pre_src_error("模拟器未就绪"):
                     return
                 continue
-            if self.cur_user_config.Info.Id:
+            if self.cur_user_config.info.id:
                 manager = core.MaaFWManager
                 logged_in = await login(
                     emulator_info=emulator_info,
                     package_name=STARRAIL_PACKAGE_NAME[
-                        self.cur_user_config.Info.Server
+                        self.cur_user_config.info.server
                     ],
-                    id=self.cur_user_config.Info.Id,
-                    password=self.cur_user_config.Info.Password,
+                    id=self.cur_user_config.info.id,
+                    password=self.cur_user_config.info.password,
                     get_agree_bilibili=lambda: Config.setting.Function.IfAgreeBilibili,
                     get_adb_tasker=lambda device: manager.get_adb_tasker(
                         device, resource_bundle=Path(__file__).parent / "resources"
@@ -398,7 +389,7 @@ class AutoProxyTask(AutoProxyWorker):
 
             await asyncio.sleep(10)
             # 回写 MAS 基础配置
-            if self.cur_user_config.Info.Base == CONFIG_BASE_INDEPENDENT:
+            if self.cur_user_config.info.mode == CONFIG_BASE_INDEPENDENT:
                 save_src_user_config(
                     self.src_set_path,
                     Path.cwd()
@@ -426,7 +417,7 @@ class AutoProxyTask(AutoProxyWorker):
             logger.warning(f"账号: {self.cur_user_uid} - {error_message}")
             await Publisher.send(
                 id=self.task_info.task_id,
-                type=protocol.TASK_NOTICE,
+                type="task.notice",
                 data=WSTaskNoticeData(level="error", message=error_message),
             )
         else:
@@ -435,7 +426,7 @@ class AutoProxyTask(AutoProxyWorker):
             )
             await Publisher.send(
                 id=self.task_info.task_id,
-                type=protocol.TASK_NOTICE,
+                type="task.notice",
                 data=WSTaskNoticeData(level="error", message=f"{error_message}: {e}"),
             )
         await self.cur_user_log.set_state(content=[f"{error_message}, 无日志记录"])
@@ -474,11 +465,11 @@ class AutoProxyTask(AutoProxyWorker):
             result = await ensure_game_updated(
                 adb_path=self.emulator.get_adb_path(),
                 adb_address=emulator_info.adb_address,
-                server=self.cur_user_config.Info.Server,
-                package_name=STARRAIL_PACKAGE_NAME[self.cur_user_config.Info.Server],
+                server=self.cur_user_config.info.server,
+                package_name=STARRAIL_PACKAGE_NAME[self.cur_user_config.info.server],
                 apk_dir=Path.cwd() / "data/GameApk",
-                if_auto_install=self.script_config.Run.IfAutoInstallGameApk,
-                time_limit=self.script_config.Run.GameUpdateTimeLimit,
+                if_auto_install=self.script_config.run.if_auto_install_game_apk,
+                time_limit=self.script_config.run.game_update_time_limit,
                 progress=report,
             )
         except Exception as e:
@@ -497,10 +488,10 @@ class AutoProxyTask(AutoProxyWorker):
 
         await Publisher.send(
             id=self.task_info.task_id,
-            type=protocol.TASK_NOTICE,
+            type="task.notice",
             data=WSTaskNoticeData(level="error", message=result.message),
         )
-        await close_emulator(self)
+        await self._close_emulator()
 
         await Notify.send_notice(
             LocalNotice(
@@ -511,6 +502,22 @@ class AutoProxyTask(AutoProxyWorker):
             )
         )
         return False
+
+    async def _open_emulator(self) -> DeviceInfo:
+        logger.info(f"启动模拟器: {self.device.device_uid}")
+        self.expander.emulator_needs_close = True
+        return await self.emulator.open(
+            self.device.device_uid,
+            STARRAIL_PACKAGE_NAME[self.cur_user_config.info.server],
+        )
+
+    async def _close_emulator(self) -> bool:
+        if not self.expander.emulator_needs_close:
+            return True
+        if not await close_emulator(self, timeout=_FINAL_CLEANUP_TIMEOUT_SECONDS):
+            return False
+        self.expander.emulator_needs_close = False
+        return True
 
     async def kill_managed_process(self) -> bool:
         """中止 SRC 和模拟器关联进程。
@@ -530,7 +537,7 @@ class AutoProxyTask(AutoProxyWorker):
             expected_installation_id=self.src_installation_id,
         )
         logger.info("中止模拟器进程")
-        await close_emulator(self)
+        await self._close_emulator()
         return cleanup_success
 
     async def set_src(self, emulator_info: DeviceInfo) -> None:
@@ -601,7 +608,7 @@ class AutoProxyTask(AutoProxyWorker):
 
         # 运行期更新覆盖与 Run 一同处于现有配置快照范围，最终恢复原生配置。
         self._src_injected_deploy = None
-        if self.script_config.Update.TakeoverEnabled:
+        if self.script_config.updates.takeover_enabled:
             self._src_injected_deploy = {
                 key: False
                 for key in ("AutoUpdate", "EnableReload", "AppAsarUpdate")
@@ -616,7 +623,7 @@ class AutoProxyTask(AutoProxyWorker):
         if emulator_info.adb_address != "Unknown":
             src_set["Alas"]["Emulator"]["Serial"] = emulator_info.adb_address
         src_set["Alas"]["Emulator"]["GameClient"] = "android"
-        src_set["Alas"]["Emulator"]["PackageName"] = self.cur_user_config.Info.Server
+        src_set["Alas"]["Emulator"]["PackageName"] = self.cur_user_config.info.server
         src_set["Alas"]["Emulator"]["GameLanguage"] = "cn"
         src_set["Alas"]["Emulator"]["AdbRestart"] = True
 
@@ -626,7 +633,7 @@ class AutoProxyTask(AutoProxyWorker):
         # 任务间切换方式
         src_set["Alas"]["Optimization"]["WhenTaskQueueEmpty"] = "close_game"
 
-        if self.cur_user_config.Info.IfQuickConfig:
+        if self.cur_user_config.info.if_quick_config:
             self._apply_src_quick_config(src_set)
 
         _utils_io.write_file(staging_path / "src.json", src_set)
@@ -645,7 +652,7 @@ class AutoProxyTask(AutoProxyWorker):
             expected_installation_id=self.src_installation_id,
         )
         self._src_injected_config = (
-            src_set if self.cur_user_config.Info.IfQuickConfig else None
+            src_set if self.cur_user_config.info.if_quick_config else None
         )
         logger.info("脚本运行参数配置完成: 自动代理")
 
@@ -657,10 +664,10 @@ class AutoProxyTask(AutoProxyWorker):
 
         # 后备开拓力与燃料
         trailblaze_power = {
-            "ExtractReservedTrailblazePower": self.cur_user_config.Stage.ExtractReservedTrailblazePower,
-            "UseFuel": self.cur_user_config.Stage.UseFuel,
+            "ExtractReservedTrailblazePower": self.cur_user_config.stage.extract_reserved_trailblaze_power,
+            "UseFuel": self.cur_user_config.stage.use_fuel,
             "FuelOnlyPlanner": False,
-            "FuelReserve": self.cur_user_config.Stage.FuelReserve,
+            "FuelReserve": self.cur_user_config.stage.fuel_reserve,
         }
         src_set["Dungeon"]["TrailblazePower"] = trailblaze_power
         src_set["Ornament"]["TrailblazePower"] = trailblaze_power
@@ -668,18 +675,19 @@ class AutoProxyTask(AutoProxyWorker):
         # 每日副本关卡配置
         src_set["Dungeon"]["Scheduler"]["Enable"] = True
         main_stage = getattr(
-            self.cur_user_config.Stage, self.cur_user_config.Stage.Channel
+            self.cur_user_config.stage,
+            self.cur_user_config.stage.channel.lower().lower().lower().lower().lower(),
         )
-        relic_stage = self.cur_user_config.Stage.Relic
-        materials_stage = self.cur_user_config.Stage.Materials
-        ornament_stage = self.cur_user_config.Stage.Ornament
+        relic_stage = self.cur_user_config.stage.relic
+        materials_stage = self.cur_user_config.stage.materials
+        ornament_stage = self.cur_user_config.stage.ornament
         if (
-            self.cur_user_config.Stage.Channel in ("Relic", "Materials")
+            self.cur_user_config.stage.channel in ("Relic", "Materials")
             and main_stage != "-"
         ):
             src_set["Dungeon"]["Dungeon"]["Name"] = main_stage
         if (
-            not str(self.cur_user_config.Stage.Materials).startswith("Stagnant_Shadow")
+            not str(self.cur_user_config.stage.materials).startswith("Stagnant_Shadow")
             and materials_stage != "-"
         ):
             src_set["Dungeon"]["Dungeon"]["NameAtDoubleCalyx"] = materials_stage
@@ -687,7 +695,7 @@ class AutoProxyTask(AutoProxyWorker):
             src_set["Dungeon"]["Dungeon"]["NameAtDoubleRelic"] = relic_stage
 
         # 饰品提取关卡配置
-        if self.cur_user_config.Stage.Channel == "Ornament":
+        if self.cur_user_config.stage.channel == "Ornament":
             src_set["Ornament"]["Scheduler"]["Enable"] = True
             src_set["Ornament"]["Ornament"]["UseStamina"] = True
         else:
@@ -696,19 +704,19 @@ class AutoProxyTask(AutoProxyWorker):
             src_set["Ornament"]["Ornament"]["Dungeon"] = ornament_stage
 
         # 历战余响关卡配置
-        if self.cur_user_config.Stage.EchoOfWar == "-":
+        if self.cur_user_config.stage.echo_of_war == "-":
             src_set["Weekly"]["Scheduler"]["Enable"] = False
         else:
             src_set["Weekly"]["Scheduler"]["Enable"] = True
-            src_set["Weekly"]["Weekly"]["Name"] = self.cur_user_config.Stage.EchoOfWar
+            src_set["Weekly"]["Weekly"]["Name"] = self.cur_user_config.stage.echo_of_war
 
         # 模拟宇宙关卡配置
-        if self.cur_user_config.Stage.SimulatedUniverseWorld == "-":
+        if self.cur_user_config.stage.simulated_universe_world == "-":
             src_set["Rogue"]["Scheduler"]["Enable"] = False
         else:
             src_set["Rogue"]["Scheduler"]["Enable"] = True
             src_set["Rogue"]["RogueWorld"]["World"] = (
-                self.cur_user_config.Stage.SimulatedUniverseWorld
+                self.cur_user_config.stage.simulated_universe_world
             )
 
     async def check_log(self, log_content: list[str], latest_time: datetime) -> None:
@@ -740,7 +748,7 @@ class AutoProxyTask(AutoProxyWorker):
             await self.cur_user_log.set_state(status="SRC 发生严重错误")
         elif (
             time.monotonic() - self._last_progress
-            > self.script_config.Run.RunTimeLimit * 60
+            > self.script_config.run.run_time_limit * 60
         ):
             await self.cur_user_log.set_state(status="SRC 进程超时")
         else:
@@ -785,27 +793,27 @@ class AutoProxyTask(AutoProxyWorker):
         self.process_cleanup_success = cleanup_success
         if not cleanup_success:
             await self._handle_process_cleanup_failure()
-        if self.script_config.Run.TaskTransitionMethod == "ExitEmulator":
-            if await close_emulator(self, timeout=_FINAL_CLEANUP_TIMEOUT_SECONDS):
-                self.expander.game_session.close_emulator_on_release = False
-            else:
-                self.run_book = False
-                await self.cur_user_log.set_state(status="模拟器关闭失败")
+        if (
+            self.script_config.run.task_transition_method == "ExitEmulator"
+            and not await self._close_emulator()
+        ):
+            self.run_book = False
+            await self.cur_user_log.set_state(status="模拟器关闭失败")
 
         del self.src_process_manager
         del self.src_log_monitor
 
         if self.run_book:
             if (
-                self.cur_user_config.Data.ProxyTimes == 0
-                and self.cur_user_config.Info.RemainedDay != -1
+                self.cur_user_config.data.proxy_times == 0
+                and self.cur_user_config.info.remained_day != -1
             ):
-                self.cur_user_config.Info.RemainedDay = (
-                    self.cur_user_config.Info.RemainedDay - 1
+                self.cur_user_config.info.remained_day = (
+                    self.cur_user_config.info.remained_day - 1
                 )
                 await self.cur_user_config.commit()
-            self.cur_user_config.Data.ProxyTimes = (
-                self.cur_user_config.Data.ProxyTimes + 1
+            self.cur_user_config.data.proxy_times = (
+                self.cur_user_config.data.proxy_times + 1
             )
             await self.cur_user_config.commit()
             await self.cur_user_item.set_state(status="完成")
@@ -814,10 +822,13 @@ class AutoProxyTask(AutoProxyWorker):
             logger.warning(f"账号 {self.cur_user_uid} 的自动代理任务未完成")
             await self.cur_user_item.set_state(status="异常")
 
-        if self._user_scripts_started and self.cur_user_config.Info.IfScriptAfterTask:
+        if (
+            self._user_scripts_started
+            and self.cur_user_config.info.if_script_after_task
+        ):
             try:
                 await execute_script_task(
-                    self.cur_user_config.Info.ScriptAfterTask, "脚本后任务"
+                    self.cur_user_config.info.script_after_task, "脚本后任务"
                 )
             except Exception as error:
                 logger.opt(exception=True).warning(f"账号任务后脚本执行失败：{error}")
@@ -926,7 +937,7 @@ class AutoProxyTask(AutoProxyWorker):
                 await asyncio.wait_for(
                     Publisher.send(
                         id=self.task_info.task_id,
-                        type=protocol.TASK_NOTICE,
+                        type="task.notice",
                         data=WSTaskNoticeData(
                             level="error", message=f"推送通知时出现异常: {e}"
                         ),
@@ -957,7 +968,7 @@ class AutoProxyTask(AutoProxyWorker):
             await asyncio.wait_for(
                 Publisher.send(
                     id=self.task_info.task_id,
-                    type=protocol.TASK_NOTICE,
+                    type="task.notice",
                     data=WSTaskNoticeData(
                         level="error",
                         message="未能完全中止 SRC 进程，请关闭 SRC 后重试",
@@ -975,7 +986,7 @@ class AutoProxyTask(AutoProxyWorker):
             await asyncio.wait_for(
                 Publisher.send(
                     id=self.task_info.task_id,
-                    type=protocol.TASK_NOTICE,
+                    type="task.notice",
                     data=WSTaskNoticeData(
                         level="error", message=f"自动代理任务出现异常: {e}"
                     ),

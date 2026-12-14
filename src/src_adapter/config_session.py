@@ -19,7 +19,6 @@ from pathlib import Path
 
 from auto_mas_core import ScriptConfigWorker, ScriptViewWorker, TaskMode
 from auto_mas_core.host.core import Publisher
-from auto_mas_core.host.core_ws import protocol
 from auto_mas_core.host.models_schema import WSTaskNoticeData
 from auto_mas_core.host.task_proxy_helpers import (
     CONFIG_BASE_INDEPENDENT,
@@ -53,8 +52,8 @@ logger = get_logger("SRC 脚本设置")
 class SrcGuiSession:
     """共用 SRC WebUI 生命周期，执行模式决定是否保存编辑结果。"""
 
-    def __init__(self, expander, user, config):
-        super().__init__(expander, user, config)
+    def __init__(self, expander, user, config, *, device=None):
+        super().__init__(expander, user, config, device=device)
         self.script_config = expander.script_config
         self.src_installation_id = expander.src_installation_id
         self.view_only = self.mode == TaskMode.SCRIPT_VIEW
@@ -86,7 +85,7 @@ class SrcGuiSession:
         self.src_process_manager = ProcessManager()
         self.wait_event = asyncio.Event()
 
-        src_root_path = self.script_config.Info.Path
+        src_root_path = self.script_config.info.path
         if src_root_path is None:
             raise ValueError("Path未配置，请检查路径设置")
         self.src_root_path = src_root_path
@@ -166,11 +165,6 @@ class SrcGuiSession:
             self.src_root_path,
             self.src_installation_id,
         )
-
-        # 查看会话的托管级入口：原生目录即所选备份，跳过下发与注入
-        if self.view_only and self.cur_user_item.user_id == "Default":
-            logger.info("SRC 查看会话跳过配置下发: 原生目录即所选备份")
-            return
 
         # 原生来源会话：安装目录原生配置即现场，MAS 零写入（含归档）；SRC
         # webui 内的编辑由本体落盘并保留
@@ -316,7 +310,7 @@ class SrcGuiSession:
             await asyncio.wait_for(
                 Publisher.send(
                     id=self.task_info.task_id,
-                    type=protocol.TASK_NOTICE,
+                    type="task.notice",
                     data=WSTaskNoticeData(
                         level="error", message=f"脚本设置任务出现异常: {e}"
                     ),

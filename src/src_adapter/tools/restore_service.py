@@ -89,7 +89,7 @@ async def _set_base(ctx: _utils_config_restore.RestoreContext, base: str) -> Non
     """
 
     user = ctx.script_config.users[uuid.UUID(ctx.user_id)]
-    await user.update(type(user).model_validate({"Info": {"Base": base}}))
+    await user.update(type(user).model_validate({"info": {"mode": base}}))
 
 
 def _mas_owner(ctx: _utils_config_restore.RestoreContext) -> str | None:
@@ -113,7 +113,7 @@ def _mas_owner(ctx: _utils_config_restore.RestoreContext) -> str | None:
 def _native_config_path(ctx: _utils_config_restore.RestoreContext) -> Path | None:
     """SRC 安装目录 config/；未配置脚本路径返回 ``None``。"""
 
-    raw = str(ctx.script_config.Info.Path or "").strip()
+    raw = str(ctx.script_config.info.path or "").strip()
     return Path(raw) / "config" if raw else None
 
 
@@ -194,7 +194,7 @@ async def _restore_mas(ctx: _utils_config_restore.RestoreContext, ts: str) -> No
         ts,
         _mas_dir_for_owner(ctx, owner),
         overlay=read_overlay_values(user),
-        base=str(user.Info.Base or "").strip() or None,
+        base=str(user.info.mode or "").strip() or None,
     )
     if restored_overlay:
         # 页面核心字段回填（对齐 ok-ww 模式）：文件回滚的同时把页面关卡
