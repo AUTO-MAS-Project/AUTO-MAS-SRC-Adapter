@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 import pytest
-from app.api import plugin_router
+from app.api import plugin_router, scripts_router
 from app.api._config_editors import config_editor_context, config_update_data
 from app.config import ConfigCollection, config_manager
 from app.config.errors import ConfigAggregateError
@@ -74,7 +74,26 @@ async def test_game_binding_accepts_only_emulators_and_clears_deleted_target(
     old_uid = script.users.add(SrcUserConfig, payload={"game": {"game_id": "@parent"}})
     await script.users.commit()
     assert "game" not in script.users[old_uid]._get_ui_hints()
-    await user.update(SrcUserConfig.model_validate({"game": {"game_id": emulator_uid}}))
+    # 旧客户端可能连同名称回传账号绑定。公开接口只接收可写的字段。
+    monkeypatch.setattr(Config, "ScriptConfig", scripts)
+    app = FastAPI()
+    app.include_router(scripts_router)
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
+        response = await client.post(
+            "/api/scripts/user/update",
+            json={
+                "scriptId": str(script_uid),
+                "userId": str(user_uid),
+                "data": {
+                    "info": {"name": "new"},
+                    "game": {"game_id": str(emulator_uid)},
+                },
+            },
+        )
+    assert response.json()["code"] == 200, response.text
+    assert user.info.name == "new"
     assert user.game.game_id == user.game.device_id == "-"
     games.remove(emulator_uid)
     await games.commit()
