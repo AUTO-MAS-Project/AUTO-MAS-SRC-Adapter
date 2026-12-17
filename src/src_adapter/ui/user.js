@@ -2,7 +2,7 @@ var __AUTO_MAS_PLUGIN_MODULE__ = (function () {
   // 保留原关卡组件的交互实现，账号整页只负责组合公开宿主区块。
   const StagePanel = (function () {
     const { vue, antd, ui, controls } = globalThis.__AUTO_MAS_HOST__
-    const { defineComponent, h, ref, reactive, computed, watch } = vue
+    const { defineComponent, h, ref, computed, watch } = vue
 
     const STAGE_OPTIONS = {
       channel: ['Relic', 'Materials', 'Ornament'],
@@ -156,40 +156,23 @@ var __AUTO_MAS_PLUGIN_MODULE__ = (function () {
         const panel = props.panel
         const materialCategory = ref('')
         const statusMsg = ref('')
+        const reserveInput = ref(null)
 
-        const draft = reactive({
-          channel: 'Relic',
-          relic: '-',
-          ornament: '-',
-          materials: '-',
-          echo_of_war: '-',
-          simulated_universe_world: '-',
-          extract_reserved_trailblaze_power: false,
-          use_fuel: false,
-          fuel_reserve: 0,
-        })
+        // InputNumber 越界时会等到失焦才按上下限修正，Ctrl+S 也要先结算这次输入。
+        panel.registerBeforeLeave?.(
+          () => {
+            reserveInput.value?.blur()
+            return true
+          },
+          { checkpoint: true }
+        )
 
         const disabled = computed(() => panel.locked.value || panel.busy.value)
         const stageValues = computed(() => panel.values.value.stage || {})
         const fieldErrors = computed(() => panel.fieldErrors.value || {})
 
-        function syncDraft() {
-          const s = stageValues.value
-          draft.channel = s.channel ?? 'Relic'
-          draft.relic = s.relic ?? '-'
-          draft.ornament = s.ornament ?? '-'
-          draft.materials = s.materials ?? '-'
-          draft.echo_of_war = s.echo_of_war ?? '-'
-          draft.simulated_universe_world = s.simulated_universe_world ?? '-'
-          draft.extract_reserved_trailblaze_power = Boolean(s.extract_reserved_trailblaze_power)
-          draft.use_fuel = Boolean(s.use_fuel)
-          draft.fuel_reserve = s.fuel_reserve ?? 0
+        watch(panel.configRevision, () => {
           statusMsg.value = ''
-        }
-
-        watch([stageValues, () => panel.configRevision.value], syncDraft, {
-          immediate: true,
-          deep: true,
         })
 
         function fieldOptions(field) {
@@ -205,11 +188,14 @@ var __AUTO_MAS_PLUGIN_MODULE__ = (function () {
           }))
         }
 
-        async function commitStage(field, value) {
+        async function updateStage(field, value) {
           if (disabled.value) return
           statusMsg.value = ''
           try {
-            const result = await panel.saveConfig([{ group: 'stage', field, value }], 'commit')
+            const result = await panel.saveConfig(
+              [{ group: 'stage', field, value }],
+              panel.editPhase
+            )
             if (!result.ok) statusMsg.value = result.message
           } catch (error) {
             statusMsg.value = error.message
@@ -239,13 +225,10 @@ var __AUTO_MAS_PLUGIN_MODULE__ = (function () {
                         showSearch: searchable,
                         filterOption: searchable ? filterStageOption : undefined,
                         placeholder: searchable ? panel.t('panel.stage.searchStages') : undefined,
-                        value: draft[field],
+                        value: stageValues.value[field],
                         disabled: disabled.value,
                         options,
-                        onChange: value => {
-                          draft[field] = value
-                          void commitStage(field, value)
-                        },
+                        onChange: value => void updateStage(field, value),
                       }),
                   }
                 ),
@@ -257,7 +240,8 @@ var __AUTO_MAS_PLUGIN_MODULE__ = (function () {
           if (panel.values.value.info?.if_quick_config === false) return null
 
           const t = panel.t
-          const activeField = draft.channel.toLowerCase()
+          const draft = stageValues.value
+          const activeField = (draft.channel ?? 'Relic').toLowerCase()
           const activeValue = draft[activeField] ?? '-'
           const activeText =
             activeValue && activeValue !== '-'
@@ -383,13 +367,11 @@ var __AUTO_MAS_PLUGIN_MODULE__ = (function () {
                                             title: t('stage.extract_reserved_trailblaze_power.label'),
                                             checked: draft.extract_reserved_trailblaze_power,
                                             disabled: disabled.value,
-                                            onChange: checked => {
-                                              draft.extract_reserved_trailblaze_power = checked
-                                              void commitStage(
+                                            onChange: checked =>
+                                              void updateStage(
                                                 'extract_reserved_trailblaze_power',
                                                 checked
-                                              )
-                                            },
+                                              ),
                                           }),
                                       }
                                     ),
@@ -412,10 +394,8 @@ var __AUTO_MAS_PLUGIN_MODULE__ = (function () {
                                             title: t('stage.use_fuel.label'),
                                             checked: draft.use_fuel,
                                             disabled: disabled.value,
-                                            onChange: checked => {
-                                              draft.use_fuel = checked
-                                              void commitStage('use_fuel', checked)
-                                            },
+                                            onChange: checked =>
+                                              void updateStage('use_fuel', checked),
                                           }),
                                       }
                                     ),
@@ -438,23 +418,20 @@ var __AUTO_MAS_PLUGIN_MODULE__ = (function () {
                                           {
                                             default: () =>
                                               h(antd.InputNumber, {
+                                                ref: reserveInput,
                                                 size: 'large',
                                                 class: 'src-full-width',
                                                 min: 0,
                                                 max: 9999,
                                                 value: draft.fuel_reserve,
                                                 disabled: disabled.value,
-                                                'onUpdate:value': value => {
-                                                  draft.fuel_reserve = value
-                                                },
-                                                onBlur: () => {
-                                                  const value = draft.fuel_reserve
-                                                  const normalized =
+                                                'onUpdate:value': value =>
+                                                  void updateStage(
+                                                    'fuel_reserve',
                                                     value === '' || value === undefined
                                                       ? null
                                                       : value
-                                                  void commitStage('fuel_reserve', normalized)
-                                                },
+                                                  ),
                                               }),
                                           }
                                         ),
@@ -476,7 +453,7 @@ var __AUTO_MAS_PLUGIN_MODULE__ = (function () {
     })
   })()
 
-  const { vue, blocks } = globalThis.__AUTO_MAS_HOST__
+  const { vue, blocks, host } = globalThis.__AUTO_MAS_HOST__
   const { computed, defineComponent, h } = vue
   const scriptHooks = new Set([
     'if_script_before_task',
@@ -487,7 +464,8 @@ var __AUTO_MAS_PLUGIN_MODULE__ = (function () {
   return defineComponent({
     name: 'SrcUserPage',
     props: { panel: { type: Object, required: true } },
-    setup({ panel }) {
+    setup(props) {
+      const panel = host.usePanel(props.panel, { checkpoint: true })
       const infoPanel = {
         ...panel,
         groups: computed(() =>
