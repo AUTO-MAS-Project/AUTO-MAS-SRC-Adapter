@@ -150,5 +150,7 @@
   "plugins.src_adapter.scripts.create.typeDesc.SRC": "Star Rail-Automatisierung und Multi-Account-Runs",
   "plugins.src_adapter.comp.configureSrc": "SRC einrichten",
   "plugins.src_adapter.scripts.mask.srcTitle": "SRC-Konfiguration in Bearbeitung",
-  "plugins.src_adapter.scripts.mask.srcDesc": "Das SRC-Skript wird konfiguriert — beenden Sie das Setup im SRC-Fenster."
+  "plugins.src_adapter.scripts.mask.srcDesc": "Das SRC-Skript wird konfiguriert — beenden Sie das Setup im SRC-Fenster.",
+  "plugins.src_adapter.script.config.run.failure_replay_enabled.label": "OBS-Wiederholung bei Fehlern",
+  "plugins.src_adapter.script.config.run.failure_replay_enabled.tip": "Speichert für diese Konfiguration nur beim endgültigen Fehlschlag eines Kontos ein Replay. Zuerst das OBS-Plugin in der Werkzeugkiste einrichten und aktivieren."
 }

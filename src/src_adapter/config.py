@@ -14,6 +14,7 @@ from auto_mas_core import (
     EmulatorEntry,
     GameBinding,
     HostBlock,
+    Plugin,
     ScriptEntry,
     TagItem,
     UiVisibility,
@@ -644,7 +645,20 @@ class SrcConfig(ScriptEntry):
             legacy(group="Run", name="TaskTransitionMethod"),
         ] = Field(default_factory=lambda: "ExitGame", description="任务切换方式")
 
+        failure_replay_enabled: Annotated[bool, ui(span=8)] = Field(
+            default=False, description="OBS 失败回放"
+        )
+
     run: RunFields = Field(default_factory=RunFields)
+
+    @ui_visibility("run.failure_replay_enabled")
+    def _failure_replay_visibility(self) -> UiVisibility:
+        return (
+            UiVisibility.SHOW
+            if Plugin.services.get("obs.save_replay") is not None
+            else UiVisibility.HIDE
+        )
+
     users: Annotated[
         ConfigCollection[SrcUserConfig], legacy(group="", name="UserData")
     ] = collection(SrcUserConfig)

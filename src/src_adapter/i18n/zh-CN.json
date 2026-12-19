@@ -204,5 +204,7 @@
   "plugins.src_adapter.user.config.info.server.options.OVERSEA-TWHKMO": "[国际服]-港澳台",
   "plugins.src_adapter.user.config.stage.label": "关卡配置",
   "plugins.src_adapter.user.config.info.script_hooks.label": "额外脚本",
-  "plugins.src_adapter.user.config.notify.if_send_statistic.label": "统计信息"
+  "plugins.src_adapter.user.config.notify.if_send_statistic.label": "统计信息",
+  "plugins.src_adapter.script.config.run.failure_replay_enabled.label": "OBS 失败回放",
+  "plugins.src_adapter.script.config.run.failure_replay_enabled.tip": "仅在本托管的账号最终失败时保存回放。需在工具箱中配置并启用「OBS 失败回放」。"
 }

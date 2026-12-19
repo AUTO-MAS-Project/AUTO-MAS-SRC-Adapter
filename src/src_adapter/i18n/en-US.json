@@ -204,5 +204,7 @@
   "plugins.src_adapter.user.config.info.server.options.OVERSEA-TWHKMO": "[OVERSEA]-TW,HK,MO",
   "plugins.src_adapter.user.config.stage.label": "Stage configuration",
   "plugins.src_adapter.user.config.info.script_hooks.label": "Extra scripts",
-  "plugins.src_adapter.user.config.notify.if_send_statistic.label": "Statistics"
+  "plugins.src_adapter.user.config.notify.if_send_statistic.label": "Statistics",
+  "plugins.src_adapter.script.config.run.failure_replay_enabled.label": "OBS Failure Replay",
+  "plugins.src_adapter.script.config.run.failure_replay_enabled.tip": "Save a replay only after the final failure of an account in this configuration. Set up and enable OBS Failure Replay in the toolbox first."
 }
