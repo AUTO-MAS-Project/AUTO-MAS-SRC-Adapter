@@ -150,5 +150,7 @@
   "plugins.src_adapter.scripts.create.typeDesc.SRC": "Star Rail automation och multi-account körs",
   "plugins.src_adapter.comp.configureSrc": "Konfigurera SRC",
   "plugins.src_adapter.scripts.mask.srcTitle": "SRC konfiguration pågår",
-  "plugins.src_adapter.scripts.mask.srcDesc": "SRC-skriptet konfigureras - avsluta installationen i SRC fönster."
+  "plugins.src_adapter.scripts.mask.srcDesc": "SRC-skriptet konfigureras - avsluta installationen i SRC fönster.",
+  "plugins.src_adapter.script.config.run.failure_replay_enabled.label": "OBS-repris vid fel",
+  "plugins.src_adapter.script.config.run.failure_replay_enabled.tip": "Spara en repris endast när ett konto i den här konfigurationen misslyckas efter sista försöket. Konfigurera och aktivera OBS i verktygslådan först."
 }

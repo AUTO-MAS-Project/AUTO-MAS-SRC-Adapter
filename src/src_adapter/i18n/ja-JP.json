@@ -204,5 +204,7 @@
   "plugins.src_adapter.user.config.info.server.options.OVERSEA-TWHKMO": "[海外]-台湾・香港・マカオ",
   "plugins.src_adapter.user.config.stage.label": "ステージ設定",
   "plugins.src_adapter.user.config.info.script_hooks.label": "追加スクリプト",
-  "plugins.src_adapter.user.config.notify.if_send_statistic.label": "統計情報"
+  "plugins.src_adapter.user.config.notify.if_send_statistic.label": "統計情報",
+  "plugins.src_adapter.script.config.run.failure_replay_enabled.label": "OBS 失敗時のリプレイ",
+  "plugins.src_adapter.script.config.run.failure_replay_enabled.tip": "この設定のアカウントで最終的に失敗した場合のみリプレイを保存します。先にツールボックスで OBS リプレイを設定し、有効にしてください。"
 }

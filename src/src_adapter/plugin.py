@@ -14,6 +14,7 @@ if _builtin is not None and _builtin.__module__.startswith("app."):
 
 
 class Plugin(ScriptAdapterPlugin):
+    wants = ("obs.save_replay",)
     script_type_key = "SRC"
     api_router = router
     decl = ScriptTypeDecl(

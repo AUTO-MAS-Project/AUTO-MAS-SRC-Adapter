@@ -53,6 +53,7 @@ from auto_mas_core.host.utils import (
 from auto_mas_core.host.utils import io as _utils_io
 
 from .constants import STARRAIL_PACKAGE_NAME
+from .history import FailureReplay, save_history
 from .tools import (
     archive_mas_runtime_backup,
     ensure_game_updated,
@@ -90,7 +91,7 @@ class AutoProxyTask(AutoProxyWorker):
     def __init__(self, expander, user, config, *, device=None):
         super().__init__(expander, user, config, device=device)
         self.script_config = expander.script_config
-        self.history = expander.history
+        self._replay = FailureReplay()
         self.src_installation_id = expander.src_installation_id
         self.cur_user_item = user
         self.cur_user_uid = uuid.UUID(user.info.user_id)
@@ -223,11 +224,13 @@ class AutoProxyTask(AutoProxyWorker):
         for i in range(self.script_config.run.run_times_limit):
             if self.run_book:
                 break
+            self._replay.started = False
             logger.info(
                 f"账号 {self.cur_user_item.name} - 尝试次数: {i + 1}/{self.script_config.run.run_times_limit}"
             )
             self.log_start_time = datetime.now().astimezone()
             self.cur_user_log = LogRecord()
+            self._last_attempt = i + 1 == self.script_config.run.run_times_limit
             self.cur_user_log = await self.cur_user_item.add_log_record(
                 self.log_start_time, self.cur_user_log
             )
@@ -299,6 +302,7 @@ class AutoProxyTask(AutoProxyWorker):
                 self.src_exe_path,
                 null_stream_to_pipe=True,
             )
+            self._replay.started = True
 
             # 静默模式隐藏 SRC 窗口
             if Config.setting.Function.IfSilence:
@@ -369,7 +373,8 @@ class AutoProxyTask(AutoProxyWorker):
                 )
 
                 # 中止相关程序
-                cleanup_success = await self.kill_managed_process()
+                async with self._replay_before_stop(final=self._last_attempt):
+                    cleanup_success = await self.kill_managed_process()
                 if not cleanup_success:
                     await self._handle_process_cleanup_failure()
 
@@ -432,7 +437,8 @@ class AutoProxyTask(AutoProxyWorker):
         await self.cur_user_log.set_state(content=[f"{error_message}, 无日志记录"])
         await self.cur_user_log.set_state(status=error_message)
 
-        cleanup_success = await self.kill_managed_process()
+        async with self._replay_before_stop(final=self._last_attempt):
+            cleanup_success = await self.kill_managed_process()
         if not cleanup_success:
             await self._handle_process_cleanup_failure()
 
@@ -759,18 +765,19 @@ class AutoProxyTask(AutoProxyWorker):
             logger.info(f"SRC 脚本任务结果: {self.cur_user_log.status}, 日志锁已释放")
             self.wait_event.set()
 
+    def _replay_before_stop(self, *, final: bool = True):
+        return self._replay.before_stop(
+            failed=final
+            and self._replay.started
+            and not self.run_book
+            and not self.cancelled
+            and self.script_config.run.failure_replay_enabled
+        )
+
     async def finish(self):
 
         if self.check_result != "Pass" or not self.prepared:
             return
-
-        self.history.begin_user_history_capture(
-            self.script_info,
-            self.cur_user_item,
-            failed=bool(self.cur_user_item.logs)
-            and not self.run_book
-            and not self.cancelled,
-        )
 
         # 结束各子任务
         try:
@@ -781,15 +788,16 @@ class AutoProxyTask(AutoProxyWorker):
         except Exception as e:
             logger.opt(exception=True).warning(f"停止 SRC 日志监控失败: {e}")
         self.process_cleanup_success = False
-        cleanup_success = await kill_src_processes(
-            self.src_process_manager,
-            src_exe_path=self.src_exe_path,
-            src_root_path=self.src_root_path,
-            src_set_path=self.src_set_path,
-            webui_port=self.src_webui_port,
-            listener_wait_timeout=2.0,
-            expected_installation_id=self.src_installation_id,
-        )
+        async with self._replay_before_stop():
+            cleanup_success = await kill_src_processes(
+                self.src_process_manager,
+                src_exe_path=self.src_exe_path,
+                src_root_path=self.src_root_path,
+                src_set_path=self.src_set_path,
+                webui_port=self.src_webui_port,
+                listener_wait_timeout=2.0,
+                expected_installation_id=self.src_installation_id,
+            )
         self.process_cleanup_success = cleanup_success
         if not cleanup_success:
             await self._handle_process_cleanup_failure()
@@ -876,12 +884,9 @@ class AutoProxyTask(AutoProxyWorker):
             )
 
         if history_records:
-            await self.history.save_user_history(
-                history_records,
-                script=self.script_info,
-                user=self.cur_user_item,
-                log_warning=logger.opt(exception=True).warning,
-            )
+            if not self.cancelled:
+                self._replay.attach(history_records)
+            await save_history(history_records)
 
         if self.run_book:
             try:
